@@ -7,23 +7,76 @@
     <meta name="author" content="Sergio Benitez" />
     <meta name="description" content="a simple, no-frills, command-line driven
       pastebin service powered by the Rocket web framework.">
-    <link href="{{ config.server_url }}/new" rel="canonical">
-    <link rel="icon" type="image/png" href="/favicon-32x32.png" sizes="32x32">
-    <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16">
-    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#5bbad5">
+    <link href="{{ config.server_url | safe }}/" rel="canonical">
+    <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-32x32.png" sizes="32x32">
+    <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-16x16.png" sizes="16x16">
+    <link rel="mask-icon" href="{{ config.server_url | safe }}/safari-pinned-tab.svg" color="#5bbad5">
+    <link rel="stylesheet" href="{{ config.server_url | safe }}/normalize.min.css">
+    <style type="text/css" media="screen">
+      .form-container { margin: 10px; }
+
+      .error {
+         border: 2px solid red;
+         margin-bottom: 10px;
+         padding: 5px;
+      }
+
+      .form-container textarea {
+         width: 100%;
+         height: 60vh;
+         padding: 10px;
+         box-sizing: border-box;
+         margin-bottom: 10px;
+      }
+
+      .form-container input[type="submit"] {
+         margin-top: 10px;
+         padding: 5px;
+      }
+   </style>
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      style-src 'self' 'unsafe-inline' https://pasters.ryan0n.com;
+      style-src-attr 'unsafe-inline';
+      img-src * data:;
+      font-src 'self' data: https://pasters.ryan0n.com;
+      script-src https://static.cloudflareinsights.com
+    ">
   </head>
-  <body><pre>
+  <body>
+    <div class="form-container">
+       {% if error %}
+          <div class="error">
+             Error: {{ error }}
+          </div>
+       {% endif %}
+
+       <form method="post" action="/web">
+          <textarea name="content" required minlength="1" maxlength="393216" \
+             placeholder="Paste your code here..." cols="80" rows="30"></textarea>
+          <br />
+          <label for="ext">File Extension:</label>
+          <select name="ext">
+             {% for ext in extensions %}
+                <option {% if ext == "txt" %}selected{% endif %} value="{{ ext }}">
+                   {{ ext }}
+                </option>
+             {% endfor %}
+          </select>
+          <br />
+          <input type="submit" value="Paste!" />
+       </form>
+    </div>
+    <pre>
   ABOUT
 
       A simple pastebin powered by <a href="http://rocket.rs">Rocket</a>.
 
       Simple API. CLI. Web form. Renders Markdown. Highlights code.
 
-      Web Form: <a href="{{ config.server_url }}/web" alt="web form">{{ config.server_url }}/web</a>
-
   API USAGE
 
-      POST {{ config.server_url }}/
+      POST {{ config.server_url | safe }}/
 
           Send the raw data along. Will respond with a link to the paste.
 
@@ -33,11 +86,11 @@
           uploaded. If the response code is anything else, an error has
           occurred. Pasting is heavily rate limited.
 
-      GET {{ config.server_url }}/&lt;id>
+      GET {{ config.server_url | safe }}/&lt;id>
 
           Retrieve the paste with the given id as plain-text.
 
-      GET {{ config.server_url }}/&lt;id>.&lt;ext>
+      GET {{ config.server_url | safe }}/&lt;id>.&lt;ext>
 
           Retrieve the paste with the given id.
 
@@ -47,7 +100,7 @@
           extension, the paste is returned with the format's corresponding
           Content-Type. Otherwise, the paste is returned as unmodified text.
 
-      DELETE {{ config.server_url }}/&lt;id>
+      DELETE {{ config.server_url | safe }}/&lt;id>
 
           Delete the paste with the given id.
 
@@ -56,25 +109,25 @@
       Paste a file named 'file.txt' using {{ cmd }}:
 
           {% if os == "windows" -%}
-              Invoke-RestMethod -Uri "{{ config.server_url }}" -Method Post -InFile .\file.txt
+              Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -InFile .\file.txt
           {%- else -%}
-              curl --data-binary @file.txt {{ config.server_url }}/
+              curl --data-binary @file.txt {{ config.server_url | safe }}/
           {%- endif %}
 
       Paste from stdin using {{ cmd }}:
 
           {% if os == "windows" -%}
-              echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url }}" -Method Post
+              echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post
           {%- else -%}
-              echo "Hello, world." | curl --data-binary @- {{ config.server_url }}/
+              echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/
           {%- endif %}
 
       Delete an existing paste with id &lt;id> using {{ cmd }}:
 
           {% if os == "windows" -%}
-              Invoke-RestMethod -Uri "{{ config.server_url }}/&lt;id>" -Method Delete
+              Invoke-RestMethod -Uri "{{ config.server_url | safe }}/&lt;id>" -Method Delete
           {%- else -%}
-              curl -X DELETE {{ config.server_url }}/&lt;id>
+              curl -X DELETE {{ config.server_url | safe }}/&lt;id>
           {%- endif %}
 
       {% if os == "windows" -%}
@@ -85,7 +138,7 @@
 
           function Paste([string]$file) {
               $Data = if ($file) {Get-Content $file} else {$input}
-              Invoke-RestMethod -Uri "{{ config.server_url }}" -Method Post -Body $Data
+              Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -Body $Data
           }
       {%- else -%}
          A shell function that can be added to `.bashrc` or `.bash_profle` for
@@ -95,8 +148,9 @@
 
           function paste() {
               local file=${1:-/dev/stdin}
-              curl --data-binary @${file} {{ config.server_url }}
+              curl --data-binary @${file} {{ config.server_url | safe }}
           }
       {%- endif %}
-  </pre></body>
+    </pre>
+  </body>
 </html>

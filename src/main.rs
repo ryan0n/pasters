@@ -106,23 +106,25 @@ async fn get(
 }
 
 #[get("/")]
-fn index(config: &Config, os: Option<ClientOs>) -> Template {
+fn index(config: &Config, os: Option<ClientOs>, flash: Option<FlashMessage>) -> Template {
     let (os, cmd) = match os.map(|os| os.name()) {
         Some(os @ "windows") => (os, "PowerShell"),
         Some(os @ ("linux" | "darwin")) => (os, "cURL"),
         _ => ("unix", "cURL")
     };
 
-    Template::render("index", context! { config, cmd, os })
-}
-
-#[get("/web")]
-fn web_form(config: &Config, flash: Option<FlashMessage>) -> Template {
-    Template::render("new", context! {
+    Template::render("index", context! {
         config,
+        cmd,
+        os,
         extensions: HIGHLIGHT_EXTS,
         error: flash.as_ref().map(FlashMessage::message),
     })
+}
+
+#[get("/web")]
+fn web_form() -> Redirect {
+    Redirect::to(uri!(index))
 }
 
 #[rocket::launch]
