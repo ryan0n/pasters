@@ -22,14 +22,13 @@ use rocket::http::{Status, ContentType};
 
 use paste_id::PasteId;
 use os_header::ClientOs;
-use highlight::{Highlighter, HIGHLIGHT_EXTS};
+use highlight::Highlighter;
 use config::Config;
 use cors::Cors;
 use reaper::Reaper;
 
 #[derive(Responder)]
 pub enum Paste {
-    Highlighted(Template),
     Regular(Vec<u8>, ContentType),
     Markdown(Template),
 }
@@ -37,8 +36,7 @@ pub enum Paste {
 #[derive(Debug, FromForm)]
 struct PasteForm<'r> {
     #[field(validate = len(1..))]
-    content: Capped<TempFile<'r>>,
-    #[field(validate = with(|e| Highlighter::contains(e), "unknown extension"))]
+    content: &'r str,
     ext: &'r str,
 }
 
@@ -61,11 +59,19 @@ async fn upload(
 
 #[post("/web", data = "<form>")]
 async fn web_form_submit(
-    mut form: Form<PasteForm<'_>>,
+    form: Form<PasteForm<'_>>,
+    highlighter: &State<Highlighter>,
     config: &Config,
 ) -> io::Result<Redirect> {
-    let id = PasteId::with_ext(config, form.ext);
-    form.content.persist_to(&id.file_path(config)).await?;
+    let content = form.content.trim_matches(|c| c == '\n' || c == '\r');
+    let ext = match form.ext {
+        "md" => Some("md"),
+        "auto" => highlighter.guess_ext(content),
+        _ => None,
+    };
+
+    let id = PasteId::with_ext(config, ext);
+    fs::write(id.file_path(config), content).await?;
     Ok(Redirect::to(uri!(get(id))))
 }
 
@@ -93,12 +99,6 @@ async fn get(
             let content = highlighter.render_markdown(&string)?;
             Paste::Markdown(Template::render("markdown", context! { config, id, content }))
         }
-        Some(ext) if Highlighter::contains(ext) => {
-            let string = String::from_utf8_lossy(&data);
-            let content = highlighter.highlight(&string, ext)?;
-            let lines = content.lines().count();
-            Paste::Highlighted(Template::render("code", context! { config, id, content, lines }))
-        }
         _ => Paste::Regular(data, id.content_type().unwrap_or(ContentType::Plain)),
     };
 
@@ -117,7 +117,6 @@ fn index(config: &Config, os: Option<ClientOs>, flash: Option<FlashMessage>) -> 
         config,
         cmd,
         os,
-        extensions: HIGHLIGHT_EXTS,
         error: flash.as_ref().map(FlashMessage::message),
     })
 }

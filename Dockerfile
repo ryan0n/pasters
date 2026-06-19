@@ -8,7 +8,7 @@ COPY . .
 
 RUN apt-get update && apt-get update && apt-get install -y nodejs npm
 RUN npm install -g csso-cli
-RUN for f in markdown code normalize; do csso -o "static/$f.min.css" "static/$f.css"; done;
+RUN for f in markdown normalize; do csso -o "static/$f.min.css" "static/$f.css"; done;
 
 RUN --mount=type=cache,target=/build/target \
     --mount=type=cache,target=/usr/local/cargo/registry \

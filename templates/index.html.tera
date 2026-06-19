@@ -3,10 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Rocket Powered Pastebin</title>
+    <title>PasteRS</title>
     <meta name="author" content="Sergio Benitez" />
-    <meta name="description" content="a simple, no-frills, command-line driven
-      pastebin service powered by the Rocket web framework.">
+    <meta name="description" content="a simple, no-frills, command-line driven pastebin service.">
     <link href="{{ config.server_url | safe }}/" rel="canonical">
     <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-32x32.png" sizes="32x32">
     <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-16x16.png" sizes="16x16">
@@ -57,100 +56,64 @@
           <br />
           <label for="ext">File Extension:</label>
           <select name="ext">
-             {% for ext in extensions %}
-                <option {% if ext == "txt" %}selected{% endif %} value="{{ ext }}">
-                   {{ ext }}
-                </option>
-             {% endfor %}
+             <option value="auto" selected>auto</option>
+             <option value="md">md</option>
+             <option value="none">none</option>
           </select>
           <br />
           <input type="submit" value="Paste!" />
        </form>
     </div>
     <pre>
-  ABOUT
-
-      A simple pastebin powered by <a href="http://rocket.rs">Rocket</a>.
-
-      Simple API. CLI. Web form. Renders Markdown. Highlights code.
-
   API USAGE
 
-      POST {{ config.server_url | safe }}/
+      SHELL FUNCTIONS:
+        Usage: `paste file.txt` or `echo "hi" | paste`
+        Bash:     
+            function paste() {
+                local file=${1:-/dev/stdin}
+                curl --data-binary @${file} {{ config.server_url | safe }}
+            }
+        PowerShell:
+            function paste([string]$file) {
+                $Data = if ($file) {Get-Content $file} else {$input}
+                Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -Body $Data
+            }
 
-          Send the raw data along. Will respond with a link to the paste.
+      API USAGE:
+        POST {{ config.server_url | safe }}/
+            Send the raw data along. Will respond with a link to the paste.
 
-          If the response code is 201 (CREATED), then the entire paste was
-          uploaded. If the response is 206 (PARTIAL), then the paste exceeded
-          the server's maximum upload size, and only part of the paste was
-          uploaded. If the response code is anything else, an error has
-          occurred. Pasting is heavily rate limited.
+            If the response code is 201 (CREATED), then the entire paste was
+            uploaded. If the response is 206 (PARTIAL), then the paste exceeded
+            the server's maximum upload size, and only part of the paste was
+            uploaded. If the response code is anything else, an error has
+            occurred. Pasting is heavily rate limited.
 
-      GET {{ config.server_url | safe }}/&lt;id>
+            Bash:
+                curl --data-binary @file.txt {{ config.server_url | safe }}/
+                echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/   
+            PowerShell:
+                Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -InFile .\file.txt
+                echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post      
+  
+        DELETE {{ config.server_url | safe }}/&lt;id>
+            Delete the paste with the given id.
 
-          Retrieve the paste with the given id as plain-text.
+            PowerShell:
+                Invoke-RestMethod -Uri "{{ config.server_url | safe }}/&lt;id>" -Method Delete
+            Bash:
+                curl -X DELETE {{ config.server_url | safe }}/&lt;id>
 
-      GET {{ config.server_url | safe }}/&lt;id>.&lt;ext>
+        GET {{ config.server_url | safe }}/&lt;id>
+            Retrieve the paste with the given id as plain-text.
 
-          Retrieve the paste with the given id.
+        GET {{ config.server_url | safe }}/&lt;id>.&lt;ext>
+            Retrieve the paste with the given id.
 
-          If ext is "md", "mdown", or "markdown", the paste is rendered as
-          markdown into HTML. If ext is a known code file extension, the paste
-          is syntax highlighted and returned as HTML. If ext is a known format
-          extension, the paste is returned with the format's corresponding
-          Content-Type. Otherwise, the paste is returned as unmodified text.
+            If ext is "md" the paste is rendered as
+            markdown into HTML. Otherwise it is returned as unmodified text.
 
-      DELETE {{ config.server_url | safe }}/&lt;id>
-
-          Delete the paste with the given id.
-
-  EXAMPLES
-
-      Paste a file named 'file.txt' using {{ cmd }}:
-
-          {% if os == "windows" -%}
-              Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -InFile .\file.txt
-          {%- else -%}
-              curl --data-binary @file.txt {{ config.server_url | safe }}/
-          {%- endif %}
-
-      Paste from stdin using {{ cmd }}:
-
-          {% if os == "windows" -%}
-              echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post
-          {%- else -%}
-              echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/
-          {%- endif %}
-
-      Delete an existing paste with id &lt;id> using {{ cmd }}:
-
-          {% if os == "windows" -%}
-              Invoke-RestMethod -Uri "{{ config.server_url | safe }}/&lt;id>" -Method Delete
-          {%- else -%}
-              curl -X DELETE {{ config.server_url | safe }}/&lt;id>
-          {%- endif %}
-
-      {% if os == "windows" -%}
-         A {{ cmd }} function that can be used for quick pasting from the
-      command line. The command takes a filename or reads from stdin if none was
-      supplied and outputs the URL of the paste to stdout: `Paste file.txt` or
-      `echo "hi" | Paste`.
-
-          function Paste([string]$file) {
-              $Data = if ($file) {Get-Content $file} else {$input}
-              Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -Body $Data
-          }
-      {%- else -%}
-         A shell function that can be added to `.bashrc` or `.bash_profle` for
-      quick pasting from the command line. The command takes a filename or reads
-      from stdin if none was supplied and outputs the URL of the paste to
-      stdout: `paste file.txt` or `echo "hi" | paste`.
-
-          function paste() {
-              local file=${1:-/dev/stdin}
-              curl --data-binary @${file} {{ config.server_url | safe }}
-          }
-      {%- endif %}
     </pre>
   </body>
 </html>
