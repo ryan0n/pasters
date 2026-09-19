@@ -1,0 +1,9 @@
+        <div class="toolbar">
+          <a class="btn" href="{{ config.server_url | safe }}/">+ new</a>
+          <a class="btn" href="{{ config.server_url | safe }}/{{ id }}">raw</a>
+          <select id="history-select"><option value="">— history —</option></select>
+          {% if show_lang_badge %}
+          <span id="lang-badge" class="lang-badge" hidden></span>
+          {% endif %}
+          <a class="btn" href="#docs">api</a>
+        </div>

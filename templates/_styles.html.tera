@@ -1,0 +1,337 @@
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+
+      html, body {
+        background: #0d0d0d;
+        color: #b0b0b0;
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        font-size: 14px;
+        line-height: 1.6;
+        margin: 0;
+        padding: 0;
+      }
+
+      a { color: #f0a000; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+
+      /* ── Header ─────────────────────────────────────────── */
+      .site-header {
+        border-bottom: 1px solid #222;
+        padding: 9px 24px 7px;
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+      }
+
+      .brand {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #f0a000;
+      }
+
+      .brand-rs { color: #a06800; }
+
+      .brand-sub {
+        color: #444;
+        font-size: 12px;
+      }
+
+      /* ── Layout ──────────────────────────────────────────── */
+      .page-wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 28px 24px 60px;
+      }
+
+      /* ── Error banner ────────────────────────────────────── */
+      .error {
+        border: 1px solid #f0a000;
+        background: #1a1200;
+        color: #f0a000;
+        padding: 8px 12px;
+        margin-bottom: 16px;
+        border-radius: 3px;
+      }
+
+      /* ── Editor (form + read-only view) ──────────────────── */
+      .form-container textarea,
+      .form-container .cj-editor,
+      .view-container textarea,
+      .view-container .cj-editor {
+        width: 100%;
+        height: 72vh;
+        padding: 12px 14px;
+        background: #111;
+        color: #c8c8c8;
+        border: 1px solid #2a2a2a;
+        border-radius: 4px;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1.55;
+        resize: vertical;
+        transition: border-color 0.15s;
+      }
+
+      .form-container .cj-editor,
+      .view-container .cj-editor {
+        overflow: auto;
+        white-space: pre;
+        tab-size: 2;
+      }
+
+      .form-container textarea:hover,
+      .form-container .cj-editor:hover,
+      .view-container textarea:hover,
+      .view-container .cj-editor:hover { border-color: #444; }
+
+      .form-container textarea:focus,
+      .form-container .cj-editor:focus,
+      .view-container textarea:focus,
+      .view-container .cj-editor:focus {
+        outline: none;
+        border-color: #f0a000;
+        box-shadow: 0 0 0 1px #f0a00044;
+      }
+
+      /* ── Toolbar / controls row ──────────────────────────── */
+      .toolbar,
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 10px;
+        flex-wrap: wrap;
+      }
+
+      .controls label {
+        color: #555;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .toolbar a.btn {
+        background: transparent;
+        color: #f0a000;
+        border: 1px solid #f0a000;
+        border-radius: 3px;
+        padding: 5px 18px;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1;
+        height: 29px;
+        display: inline-flex;
+        align-items: center;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 0.15s, color 0.15s;
+        white-space: nowrap;
+      }
+
+      .toolbar a.btn:hover {
+        background: #f0a000;
+        color: #0d0d0d;
+        text-decoration: none;
+      }
+
+      .controls select {
+        appearance: none;
+        -webkit-appearance: none;
+        background: #111;
+        color: #f0a000;
+        border: 1px solid #3a3a3a;
+        border-radius: 3px;
+        padding: 5px 28px 5px 10px;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1;
+        height: 29px;
+        cursor: pointer;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%23f0a000'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 9px center;
+        transition: border-color 0.15s;
+      }
+
+      .controls select:hover { border-color: #f0a000; }
+      .controls select:focus { outline: none; border-color: #f0a000; }
+
+      .controls input[type="submit"] {
+        background: transparent;
+        color: #f0a000;
+        border: 1px solid #f0a000;
+        border-radius: 3px;
+        padding: 5px 18px;
+        font-family: inherit;
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 0.15s, color 0.15s;
+      }
+
+      .controls input[type="submit"]:hover {
+        background: #f0a000;
+        color: #0d0d0d;
+      }
+
+      .controls .btn-api {
+        background: transparent;
+        color: #f0a000;
+        border: 1px solid #f0a000;
+        border-radius: 3px;
+        padding: 5px 14px;
+        font-family: inherit;
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 0.15s, color 0.15s, border-color 0.15s;
+        text-decoration: none;
+      }
+
+      .controls .btn-api:hover {
+        background: #f0a000;
+        color: #0d0d0d;
+      }
+
+      /* ── History dropdown ────────────────────────────────── */
+      #history-select {
+        flex: 1;
+        min-width: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: #111;
+        color: #888;
+        border: 1px solid #2a2a2a;
+        border-radius: 3px;
+        padding: 5px 10px;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1;
+        height: 29px;
+        cursor: pointer;
+        transition: border-color 0.15s;
+        background-image: none;
+      }
+
+      #history-select:hover { border-color: #444; }
+      #history-select:focus { outline: none; border-color: #f0a000; }
+
+      /* ── Language badge ──────────────────────────────────── */
+      .lang-badge {
+        color: #555;
+        font-size: 12px;
+        white-space: nowrap;
+        padding: 0 10px;
+        border: 1px solid #2a2a2a;
+        border-radius: 3px;
+        background: #111;
+        height: 29px;
+        display: inline-flex;
+        align-items: center;
+      }
+
+      .lang-badge .lang-name {
+        color: #f0a000;
+        font-weight: 700;
+      }
+
+      .lang-badge .lang-conf { color: #555; }
+
+      /* ── Docs section ────────────────────────────────────── */
+      .docs {
+        margin-top: 52px;
+        border-top: 1px solid #1e1e1e;
+        padding-top: 32px;
+      }
+
+      .docs h2 {
+        color: #f0a000;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        margin: 32px 0 12px;
+        padding: 0;
+      }
+
+      .docs h2:first-child { margin-top: 0; }
+
+      .docs p {
+        color: #707070;
+        margin: 4px 0 10px;
+        line-height: 1.6;
+      }
+
+      .docs code {
+        background: #1a1a1a;
+        color: #c8c8c8;
+        padding: 1px 5px;
+        border-radius: 3px;
+        font-family: inherit;
+        font-size: 12px;
+      }
+
+      .docs .endpoint { margin-bottom: 20px; }
+
+      .docs .endpoint-sig {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .docs .method {
+        color: #f0a000;
+        font-weight: 700;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+      }
+
+      .docs .path {
+        color: #c8c8c8;
+        font-size: 13px;
+      }
+
+      .docs pre.code-block {
+        background: #111;
+        border-left: 2px solid #2a2a2a;
+        padding: 10px 14px;
+        margin: 8px 0;
+        border-radius: 0 3px 3px 0;
+        overflow-x: auto;
+        color: #888;
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 1.6;
+        white-space: pre;
+      }
+
+      .docs .note {
+        color: #555;
+        font-size: 12px;
+        margin: 0 0 8px;
+      }
+
+      /* ── Markdown body ───────────────────────────────────── */
+      .markdown-body {
+        max-width: none;
+        background: transparent;
+        color: #c8c8c8;
+        border: 1px solid #2a2a2a;
+        border-radius: 4px;
+        padding: 24px 28px;
+      }
+
+      .markdown-body a { color: #f0a000; }
+      .markdown-body a:hover { text-decoration: underline; }
+
+      .markdown-body pre {
+        background: #111 !important;
+        border: 1px solid #2a2a2a;
+        border-radius: 4px;
+      }
+
+      .markdown-body code {
+        background: #1a1a1a !important;
+      }
+    </style>

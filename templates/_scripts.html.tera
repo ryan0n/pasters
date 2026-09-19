@@ -1,0 +1,4 @@
+    {% if use_hljs %}
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    {% endif %}
+    <script type="module" src="{{ config.server_url | safe }}/{{ view_script }}"></script>

@@ -487,6 +487,17 @@ body {
     vertical-align: middle;
 }
 
+/* Force override inline light-theme styles on <pre> blocks */
+.markdown-body pre[style] {
+    background-color: #161b22 !important;
+    color: #c9d1d9 !important;
+}
+
+.markdown-body pre[style] span[style] {
+    color: #c9d1d9 !important;
+    background: transparent !important;
+}
+
 /* nuclear option to change font */
 /* 
 .markdown-body,

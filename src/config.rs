@@ -20,6 +20,11 @@ pub struct Config {
     #[serde(deserialize_with = "directory")]
     #[serde(serialize_with = "RelativePathBuf::serialize_original")]
     pub upload_dir: RelativePathBuf,
+    /// Optional upstream to fetch pastes from when not found locally.
+    /// The paste ID (e.g. `abc` or `abc.py`) is appended as the `p` query
+    /// parameter: `<upstream_paste_url>?p=<id>`.
+    /// Example: `http://nginx-php/paste.rs/paste_file.php`
+    pub upstream_paste_url: Option<String>,
 }
 
 impl Config {
@@ -51,6 +56,7 @@ impl Config {
                 paste_limit: 384.kibibytes(),
                 server_url: default_server_url,
                 upload_dir: "upload".into(),
+                upstream_paste_url: None,
             }));
 
         // Configure Rocket based on `Config` settings. If this fails now, it's

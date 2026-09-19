@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/build/target \
 
 ################################################################################
 
-FROM docker.io/debian:bookworm-slim
+FROM docker.io/debian:trixie-slim
 
 WORKDIR /app
 
@@ -30,6 +30,14 @@ COPY --from=build /build/template[s] ./templates
 RUN mkdir upload
 ENV PASTE_UPLOAD_DIR=upload
 ENV PASTE_ADDRESS=0.0.0.0
-ENV PASTE_PORT=8080
+ENV PASTE_PORT=80   
 
-CMD ./main
+RUN apt-get update && apt-get install -y nodejs npm file procps curl \
+    && npm install -g csso-cli \
+    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y;
+
+ENV PATH="/root/.cargo/bin:${PATH}"
+
+COPY ./pastectl.sh /pastectl.sh
+
+CMD /pastectl.sh start

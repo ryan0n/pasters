@@ -33,6 +33,14 @@ impl<'a> PasteId<'a> {
         self.1
     }
 
+    /// The full path segment for this ID, e.g. "abc123" or "abc123.py".
+    pub fn to_path(&self) -> String {
+        match self.1 {
+            Some(ext) => format!("{}.{}", self.0, ext),
+            None => self.0.to_string(),
+        }
+    }
+
     /// The Content-Type of the paste ID based on the extension, if any.
     pub fn content_type(&self) -> Option<ContentType> {
         fn is_browser_executable(ct: &ContentType) -> bool {

@@ -1,0 +1,58 @@
+      <section class="docs" id="docs">
+
+        <h2>shell functions</h2>
+
+        <p class="note">Usage: <code>paste file.txt</code> &nbsp;or&nbsp; <code>echo "hi" | paste</code></p>
+
+        <p><span style="color:#555">Bash:</span></p>
+        <pre class="code-block">function paste() {
+    local file=${1:-/dev/stdin}
+    curl --data-binary @${file} {{ config.server_url | safe }}
+}</pre>
+
+        <p><span style="color:#555">PowerShell:</span></p>
+        <pre class="code-block">function paste([string]$file) {
+    $Data = if ($file) {Get-Content $file} else {$input}
+    Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -Body $Data
+}</pre>
+
+        <h2>api</h2>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">POST</span>
+            <span class="path">{{ config.server_url | safe }}/</span>
+          </div>
+          <p>Upload a paste. Returns a link. <code>201</code> = complete, <code>206</code> = truncated (paste exceeded max size). Heavily rate limited.</p>
+          <pre class="code-block">curl --data-binary @file.txt {{ config.server_url | safe }}/
+echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/</pre>
+          <pre class="code-block">Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -InFile .\file.txt
+echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post</pre>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">DELETE</span>
+            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;</span>
+          </div>
+          <pre class="code-block">curl -X DELETE {{ config.server_url | safe }}/&lt;id&gt;
+Invoke-RestMethod -Uri "{{ config.server_url | safe }}/&lt;id&gt;" -Method Delete</pre>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">GET</span>
+            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;</span>
+          </div>
+          <p>Retrieve paste as plain text.</p>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">GET</span>
+            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;.&lt;ext&gt;</span>
+          </div>
+          <p>Retrieve paste. If <code>ext</code> is <code>md</code> the paste is rendered as markdown. Otherwise returned as unmodified text.</p>
+        </div>
+
+      </section>

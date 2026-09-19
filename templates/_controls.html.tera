@@ -1,0 +1,11 @@
+          <div class="controls">
+            <input type="submit" value="paste" />
+            <select name="ext" id="ext">
+              <option value="auto" selected>auto</option>
+              <option value="md">md</option>
+              <option value="none">none</option>
+            </select>
+            <select id="history-select"><option value="">— history —</option></select>
+            <span id="lang-badge" class="lang-badge" hidden></span>
+            <a href="#docs" class="btn-api">api</a>
+          </div>

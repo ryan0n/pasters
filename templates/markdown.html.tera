@@ -1,28 +1,318 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Markdown Rendered | {{ id }}</title>
-    <meta name="author" content="Sergio Benitez" />
-    <meta http-equiv="Content-Security-Policy" content="
-      default-src 'self'; 
-      style-src 'self' 'unsafe-inline' https://pasters.ryan0n.com; 
-      style-src-attr 'unsafe-inline'; 
-      img-src * data:; 
-      font-src 'self' data: https://pasters.ryan0n.com; 
-      script-src https://static.cloudflareinsights.com
-    ">
-    <meta name="description" content="a simple, no-frills, command-line driven
-      pastebin service powered by the Rocket web framework.">
-    <link href="{{ config.server_url | safe }}/{{ id }}" rel="canonical" />
-    <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-32x32.png" sizes="32x32">
-    <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-16x16.png" sizes="16x16">
-    <link rel="mask-icon" href="{{ config.server_url | safe }}/safari-pinned-tab.svg" color="#5bbad5">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="{{ config.server_url | safe }}/markdown.min.css">
+    {% set page_title = "Markdown Rendered | " ~ id %}
+    {% set page_description = "a simple, no-frills, command-line driven pastebin service." %}
+    {% set canonical_url = config.server_url ~ "/" ~ id %}
+    {% set use_markdown_css = true %}
+    {% include "_head" %}
   </head>
   <body>
-    <article class="markdown-body">{{ content | safe }}</article>
+
+    {% include "_site_header" %}
+
+    <div class="page-wrap">
+      {% include "_toolbar" %}
+      <article class="markdown-body">{{ content | safe }}</article>
+
+      {% include "_docs" %}
+    </div>
+
+    {% set view_script = "markdown-view.js" %}
+    {% include "_scripts" %}
+  </body>
+</html>
+<!-- OLD_CONTENT_BELOW
+    <link rel="stylesheet" href="placeholder">
+    <style>
+      *, *::before, *::after { box-sizing: border-box; }
+
+      html, body {
+        background: #0d0d0d;
+        color: #b0b0b0;
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        font-size: 14px;
+        line-height: 1.6;
+        margin: 0;
+        padding: 0;
+      }
+
+      a { color: #f0a000; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+
+      /* ── Header ─────────────────────────────────────────── */
+      .site-header {
+        border-bottom: 1px solid #222;
+        padding: 9px 24px 7px;
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+      }
+
+      .brand {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        color: #f0a000;
+      }
+
+      .brand-rs { color: #a06800; }
+
+      .brand-sub {
+        color: #444;
+        font-size: 12px;
+      }
+
+      /* ── Layout ──────────────────────────────────────────── */
+      .page-wrap {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 28px 24px 60px;
+      }
+
+      /* ── Toolbar ─────────────────────────────────────────── */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 10px;
+        flex-wrap: wrap;
+      }
+
+      .toolbar a.btn {
+        background: transparent;
+        color: #f0a000;
+        border: 1px solid #f0a000;
+        border-radius: 3px;
+        padding: 5px 18px;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1;
+        height: 29px;
+        display: inline-flex;
+        align-items: center;
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        transition: background 0.15s, color 0.15s;
+        white-space: nowrap;
+      }
+
+      .toolbar a.btn:hover {
+        background: #f0a000;
+        color: #0d0d0d;
+        text-decoration: none;
+      }
+
+      /* ── History dropdown ────────────────────────────────── */
+      #history-select {
+        flex: 1;
+        min-width: 0;
+        appearance: none;
+        -webkit-appearance: none;
+        background: #111;
+        color: #888;
+        border: 1px solid #2a2a2a;
+        border-radius: 3px;
+        padding: 5px 10px;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1;
+        height: 29px;
+        cursor: pointer;
+        transition: border-color 0.15s;
+      }
+
+      #history-select:hover { border-color: #444; }
+      #history-select:focus { outline: none; border-color: #f0a000; }
+
+      /* ── Docs section ────────────────────────────────────── */
+      .docs {
+        margin-top: 52px;
+        border-top: 1px solid #1e1e1e;
+        padding-top: 32px;
+      }
+
+      .docs h2 {
+        color: #f0a000;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        margin: 32px 0 12px;
+        padding: 0;
+      }
+
+      .docs h2:first-child { margin-top: 0; }
+
+      .docs p {
+        color: #707070;
+        margin: 4px 0 10px;
+        line-height: 1.6;
+      }
+
+      .docs code {
+        background: #1a1a1a;
+        color: #c8c8c8;
+        padding: 1px 5px;
+        border-radius: 3px;
+        font-family: inherit;
+        font-size: 12px;
+      }
+
+      .docs .endpoint { margin-bottom: 20px; }
+
+      .docs .endpoint-sig {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        margin-bottom: 6px;
+      }
+
+      .docs .method {
+        color: #f0a000;
+        font-weight: 700;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+      }
+
+      .docs .path {
+        color: #c8c8c8;
+        font-size: 13px;
+      }
+
+      .docs pre.code-block {
+        background: #111;
+        border-left: 2px solid #2a2a2a;
+        padding: 10px 14px;
+        margin: 8px 0;
+        border-radius: 0 3px 3px 0;
+        overflow-x: auto;
+        color: #888;
+        font-family: inherit;
+        font-size: 12px;
+        line-height: 1.6;
+        white-space: pre;
+      }
+
+      .docs .note {
+        color: #555;
+        font-size: 12px;
+        margin: 0 0 8px;
+      }
+
+      /* ── Markdown body ───────────────────────────────────── */
+      .markdown-body {
+        max-width: none;
+        background: transparent;
+        color: #c8c8c8;
+        border: 1px solid #2a2a2a;
+        border-radius: 4px;
+        padding: 24px 28px;
+      }
+
+      /* Override markdown.css link colour to match site theme */
+      .markdown-body a { color: #f0a000; }
+      .markdown-body a:hover { text-decoration: underline; }
+
+      /* Code blocks inside markdown */
+      .markdown-body pre {
+        background: #111 !important;
+        border: 1px solid #2a2a2a;
+        border-radius: 4px;
+      }
+
+      .markdown-body code {
+        background: #1a1a1a !important;
+      }
+    </style>
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      style-src 'self' 'unsafe-inline' https://pasters.io;
+      style-src-attr 'unsafe-inline';
+      img-src * data:;
+      font-src 'self' data: https://pasters.io;
+      script-src 'self' https://static.cloudflareinsights.com;
+      connect-src 'self'
+    ">
+  </head>
+  <body>
+
+    <header class="site-header">
+      <a href="{{ config.server_url | safe }}/" style="text-decoration:none">
+        <span class="brand">PASTE<span class="brand-rs">RS</span></span>
+      </a>
+      <span class="brand-sub">// minimalist pastebin</span>
+    </header>
+
+    <div class="page-wrap">
+      <div class="toolbar">
+        <a class="btn" href="{{ config.server_url | safe }}/">+ new</a>
+        <a class="btn" href="{{ config.server_url | safe }}/{{ id }}">raw</a>
+        <select id="history-select"><option value="">— history —</option></select>
+        <a class="btn" href="#docs">api</a>
+      </div>
+      <article class="markdown-body">{{ content | safe }}</article>
+
+      <section class="docs" id="docs">
+
+        <h2>shell functions</h2>
+
+        <p class="note">Usage: <code>paste file.txt</code> &nbsp;or&nbsp; <code>echo "hi" | paste</code></p>
+
+        <p><span style="color:#555">Bash:</span></p>
+        <pre class="code-block">function paste() {
+    local file=${1:-/dev/stdin}
+    curl --data-binary @${file} {{ config.server_url | safe }}
+}</pre>
+
+        <p><span style="color:#555">PowerShell:</span></p>
+        <pre class="code-block">function paste([string]$file) {
+    $Data = if ($file) {Get-Content $file} else {$input}
+    Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -Body $Data
+}</pre>
+
+        <h2>api</h2>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">POST</span>
+            <span class="path">{{ config.server_url | safe }}/</span>
+          </div>
+          <p>Upload a paste. Returns a link. <code>201</code> = complete, <code>206</code> = truncated (paste exceeded max size). Heavily rate limited.</p>
+          <pre class="code-block">curl --data-binary @file.txt {{ config.server_url | safe }}/
+echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/</pre>
+          <pre class="code-block">Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -InFile .\file.txt
+echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post</pre>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">DELETE</span>
+            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;</span>
+          </div>
+          <pre class="code-block">curl -X DELETE {{ config.server_url | safe }}/&lt;id&gt;
+Invoke-RestMethod -Uri "{{ config.server_url | safe }}/&lt;id&gt;" -Method Delete</pre>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">GET</span>
+            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;</span>
+          </div>
+          <p>Retrieve paste as plain text.</p>
+        </div>
+
+        <div class="endpoint">
+          <div class="endpoint-sig">
+            <span class="method">GET</span>
+            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;.&lt;ext&gt;</span>
+          </div>
+          <p>Retrieve paste. If <code>ext</code> is <code>md</code> the paste is rendered as markdown. Otherwise returned as unmodified text.</p>
+        </div>
+
+      </section>
+    </div>
+
+    <script type="module" src="{{ config.server_url | safe }}/markdown-view.js"></script>
   </body>
 </html>
