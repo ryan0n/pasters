@@ -45,9 +45,11 @@ The complete list of configurable parameters is below:
 |--------------------|-----------------------------|-------------------------------------------|
 | `id_length`        | `3`                         | paste ID length
 | `upload_dir`       | `"upload"`                  | directory to save uploads in              |
-| `paste_limit`      | `"384KiB"`                  | maximum paste upload file size            |
-| `max_age`          | `"30 days"`                 | how long a paste is considered fresh      |
-| `reap_interval`    | `"5 minutes"`               | how often to reap stale uploads           |
+| `paste_limit`      | `"8MiB"`                    | maximum paste size; larger is refused 413 |
+| `delete_secret`    | *(required)*                | key for delete tokens; >=16 chars         |
+| `default_expiry`   | `"1y"`                      | lifetime when the paste picks none        |
+| `jail_grace_days`  | `21`                        | days an expired paste stays recoverable   |
+| `reap_interval`    | `"5 minutes"`               | how often due expiry buckets are swept    |
 | `server_url`       | `"http://{address}:{port}"` | URL server is reachable at                |
 |                    |                             |                                           |
 | `cors.{host}`      | `["{HTTP method}"..]`       | allow CORS {HTTP methods} for {host}      |
@@ -76,7 +78,7 @@ Use an environment variable name equivalent to the parameter name prefixed with
 `PASTE_`:
 
 ```sh
-PASTE_ID_LENGTH=10 PASTE_MAX_AGE="1 year" ./rktpb
+PASTE_ID_LENGTH=10 PASTE_DEFAULT_EXPIRY="1m" ./rktpb
 ```
 
 To set structured data via environment variables, such as CORS, use [TOML-like

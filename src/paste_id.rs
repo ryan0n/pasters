@@ -28,8 +28,14 @@ impl<'a> PasteId<'a> {
         PasteId(Cow::Owned(id), ext.into())
     }
 
-    /// The extension of the paste ID, if there is any.
-    pub fn ext(&self) -> Option<&str> {
+    /// The bare ID, without any extension.
+    pub fn id(&self) -> &str {
+        &self.0
+    }
+
+    /// The extension of the paste ID, if there is any. Tied to the ID's own
+    /// lifetime rather than the borrow, so it outlives `self` being moved.
+    pub fn ext(&self) -> Option<&'a str> {
         self.1
     }
 

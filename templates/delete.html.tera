@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    {% set page_title = "Delete | " ~ id %}
+    {% include "_head" %}
+    <meta name="robots" content="noindex, nofollow">
+  </head>
+  <body>
+
+    {% include "_site_header" %}
+
+    <div class="page-wrap">
+      <div class="confirm">
+        {% if deleted %}
+        <h1>Deleted</h1>
+        <p>Paste <code>{{ id }}</code> is gone. It stays recoverable from the
+          server's jail for {{ jail_grace }} days.</p>
+        <p><a class="btn" href="/">+ new paste</a></p>
+        {% else %}
+        <h1>Delete this paste?</h1>
+        <p>This removes <code>{{ id }}</code> for everyone. Anyone holding this
+          link can do it, so keep it to yourself.</p>
+        <pre class="preview">{{ preview }}</pre>
+        <form method="post" action="/d/{{ delete_id }}">
+          <button type="submit" class="btn btn-danger">delete {{ id }}</button>
+          <a class="btn" href="/{{ id }}">cancel</a>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+
+  </body>
+</html>

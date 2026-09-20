@@ -11,6 +11,8 @@ use rocket::outcome::IntoOutcome;
 
 use yansi::Paint;
 
+use crate::paste_id::PasteId;
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(crate = "rocket::serde")]
 pub struct Config {
@@ -20,6 +22,14 @@ pub struct Config {
     #[serde(deserialize_with = "directory")]
     #[serde(serialize_with = "RelativePathBuf::serialize_original")]
     pub upload_dir: RelativePathBuf,
+    /// Secret used to derive per-paste delete tokens. Required; the server
+    /// refuses to launch without one, since a default would let anyone forge
+    /// a token for any paste.
+    pub delete_secret: Option<String>,
+    /// Lifetime applied when a paste doesn't ask for one; see `expiry::OPTIONS`.
+    pub default_expiry: String,
+    /// Days an expired paste sits in the jail before it is purged.
+    pub jail_grace_days: Option<i64>,
     /// Optional upstream to fetch pastes from when not found locally.
     /// The paste ID (e.g. `abc` or `abc.py`) is appended as the `p` query
     /// parameter: `<upstream_paste_url>?p=<id>`.
@@ -28,6 +38,18 @@ pub struct Config {
 }
 
 impl Config {
+    /// The delete ID handed to whoever created this paste.
+    pub fn delete_id(&self, id: &PasteId<'_>) -> String {
+        match self.delete_secret.as_deref() {
+            Some(secret) => crate::delete_token::delete_id(secret, id.id()),
+            None => String::new(),
+        }
+    }
+
+    pub fn jail_grace(&self) -> i64 {
+        self.jail_grace_days.unwrap_or(21).max(0)
+    }
+
     pub fn figment() -> Figment {
         #[cfg(debug_assertions)] const DEFAULT_PROFILE: &str = "debug";
         #[cfg(not(debug_assertions))] const DEFAULT_PROFILE: &str = "release";
@@ -56,23 +78,31 @@ impl Config {
                 paste_limit: 384.kibibytes(),
                 server_url: default_server_url,
                 upload_dir: "upload".into(),
+                delete_secret: None,
+                default_expiry: "1y".into(),
+                jail_grace_days: None,
                 upstream_paste_url: None,
             }));
 
         // Configure Rocket based on `Config` settings. If this fails now, it's
         // fine - it'll fail when attached too, so we won't miss out.
         if let Ok(config) = figment.extract::<Self>() {
+            // Rocket reads past `paste_limit` so a slightly-oversized body is
+            // consumed in full and can be refused with a clean 413. Stopping at
+            // the limit instead leaves the client still sending, which a proxy
+            // in front reports as a broken pipe (502) rather than our refusal.
+            let read_limit = config.paste_limit * 2;
             figment = figment
                 .merge((rocket::Config::TEMP_DIR, config.upload_dir))
                 .merge((rocket::Config::LIMITS, Limits::default()
-                    .limit("form", config.paste_limit)
-                    .limit("data-form", config.paste_limit)
-                    .limit("file", config.paste_limit)
-                    .limit("string", config.paste_limit)
-                    .limit("bytes", config.paste_limit)
-                    .limit("json", config.paste_limit)
-                    .limit("msgpack", config.paste_limit)
-                    .limit("paste", config.paste_limit),
+                    .limit("form", read_limit)
+                    .limit("data-form", read_limit)
+                    .limit("file", read_limit)
+                    .limit("string", read_limit)
+                    .limit("bytes", read_limit)
+                    .limit("json", read_limit)
+                    .limit("msgpack", read_limit)
+                    .limit("paste", read_limit),
                 ));
         }
 

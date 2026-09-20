@@ -1,9 +1,12 @@
 [default] # default configuration irrespective of compilation mode
 id_length = 3                        # paste ID length
 upload_dir = "upload"                # directory to save uploads in
-paste_limit = "384KiB"               # maximum paste upload file size
-max_age = "30 days"                  # how long a paste is considered fresh
-reap_interval = "5 minutes"          # how often to reap stale uploads
+paste_limit = "8MiB"               # maximum paste upload file size
+# delete_secret: REQUIRED. Set via PASTE_DELETE_SECRET; >=16 chars.
+# The server refuses to launch without it.
+default_expiry = "1y"                # lifetime when the paste does not pick one
+jail_grace_days = 21                 # days an expired paste is recoverable before purge
+reap_interval = "5 minutes"          # how often due buckets are swept
 server_url = "http://127.0.0.1:8000" # URL server is reachable at
 address = "127.0.0.1"                # address to listen on
 port = 8000                          # port to listen on

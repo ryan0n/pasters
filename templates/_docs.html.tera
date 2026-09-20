@@ -25,7 +25,16 @@
           </div>
           <p>Upload a paste. Returns a link. <code>201</code> = complete, <code>206</code> = truncated (paste exceeded max size). Heavily rate limited.</p>
           <pre class="code-block">curl --data-binary @file.txt {{ config.server_url | safe }}/
-echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/</pre>
+echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/
+echo "Bye." | curl --data-binary @- "{{ config.server_url | safe }}/?expires=1w"</pre>
+          <p class="endpoint-note">Pastes expire after
+            <code>{{ config.default_expiry }}</code> unless
+            <code>?expires=</code> says otherwise: <code>1d</code>,
+            <code>1w</code>, <code>1m</code>, <code>1y</code> or
+            <code>never</code>. Every response carries the remaining lifetime in
+            <code>X-Paste-Expires-In</code>. An expired paste is recoverable from
+            the server for {{ config.jail_grace_days | default(value=21) }} days
+            before it is purged.</p>
           <pre class="code-block">Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post -InFile .\file.txt
 echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Post</pre>
         </div>
@@ -33,10 +42,18 @@ echo "Hi!" | Invoke-RestMethod -Uri "{{ config.server_url | safe }}" -Method Pos
         <div class="endpoint">
           <div class="endpoint-sig">
             <span class="method">DELETE</span>
-            <span class="path">{{ config.server_url | safe }}/&lt;id&gt;</span>
+            <span class="path">{{ config.server_url | safe }}/d/&lt;delete_id&gt;</span>
           </div>
-          <pre class="code-block">curl -X DELETE {{ config.server_url | safe }}/&lt;id&gt;
-Invoke-RestMethod -Uri "{{ config.server_url | safe }}/&lt;id&gt;" -Method Delete</pre>
+          <p class="endpoint-note">A paste can only be deleted with the token
+            issued when it was created, returned as <code>X-Delete-Token</code>
+            with the ready-made permalink in <code>X-Delete-Url</code>. Save it
+            at upload time &mdash; it cannot be recovered afterwards. Opening the
+            permalink asks for confirmation first; <code>DELETE</code> removes it
+            outright. Pastes made in the browser store the token automatically
+            and show a delete link.</p>
+          <pre class="code-block">echo "Hi!" | curl -sD- --data-binary @- {{ config.server_url | safe }}/ \
+  | awk -v IGNORECASE=1 '/^x-delete-url:/ {print $2}' | tr -d '\r'
+curl -X DELETE {{ config.server_url | safe }}/d/&lt;delete_id&gt;</pre>
         </div>
 
         <div class="endpoint">

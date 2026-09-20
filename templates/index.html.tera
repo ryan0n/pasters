@@ -4,6 +4,7 @@
     {% set page_description = "a simple, no-frills, command-line driven pastebin service." %}
     {% set canonical_url = config.server_url ~ "/" %}
     {% set use_hljs = true %}
+    {% set use_markdown_css = true %}
     {% include "_head" %}
   </head>
   <body>
@@ -18,7 +19,7 @@
 
         <form method="post" action="/web">
           {% include "_controls" %}
-          <textarea name="content" maxlength="393216"
+          <textarea name="content" maxlength="8388608"
             placeholder="Paste your code here..." cols="80" rows="30"></textarea>
         </form>
       </div>
@@ -347,7 +348,7 @@
             <span id="lang-badge" class="lang-badge" hidden></span>
             <a href="#docs" class="btn-api">api</a>
           </div>
-          <textarea name="content" maxlength="393216"
+          <textarea name="content" maxlength="8388608"
             placeholder="Paste your code here..." cols="80" rows="30"></textarea>
         </form>
       </div>

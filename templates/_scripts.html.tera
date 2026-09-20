@@ -1,4 +1,7 @@
     {% if use_hljs %}
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    {# The bundle above carries 36 languages; the other ~156 (nginx, apache,
+       dockerfile, powershell, ...) are fetched on demand by ensureLanguage(),
+       so the page stays 41 KB instead of 330 KB. #}
     {% endif %}
-    <script type="module" src="{{ config.server_url | safe }}/{{ view_script }}"></script>
+    <script type="module" src="/{{ view_script }}"></script>

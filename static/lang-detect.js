@@ -20,6 +20,10 @@ export const LANG_TO_EXT = {
   plaintext: 'txt', python: 'py', 'python-repl': 'py', r: 'r', ruby: 'rb',
   rust: 'rs', scss: 'scss', sql: 'sql', swift: 'swift', typescript: 'ts',
   xml: 'xml', yaml: 'yml',
+  // Remaining languages in the hljs common bundle, so the picker can offer
+  // a sensible extension for every one of them.
+  c: 'c', graphql: 'graphql', less: 'less', objectivec: 'm',
+  'php-template': 'php', shell: 'sh', vbnet: 'vb', wasm: 'wat',
 };
 
 // hljs relevance is an unbounded sum of keyword/pattern hits, not a confidence.

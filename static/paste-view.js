@@ -1,18 +1,28 @@
 import { CodeJar } from "https://cdn.jsdelivr.net/npm/codejar@4.3.0/dist/codejar.min.js";
-import { initHistoryDropdown, recordPaste } from './history.js';
-import { detectLanguage } from './lang-detect.js';
+import { initHistoryDropdown, recordPaste, initDeleteButton } from './history.js';
+import { detectLanguage, extForLanguage, LANG_TO_EXT } from './lang-detect.js';
+import { initLangPicker, languageForExt, ensureLanguage } from './lang-picker.js';
+import { attachCopy } from './clipboard.js';
+
+// An extension is only a rendering hint — every extension serves the same
+// bytes — so switching one is a re-highlight plus a URL rewrite, not a reload.
+const isMarkdown = ext => ext === 'md' || ext === 'mdown' || ext === 'markdown';
 
 // Record this paste visit and init the history dropdown
 {
   // The paste ID is the first path segment, e.g. /aB3xZ or /aB3xZ.md
   const match = window.location.pathname.match(/^\/([^/]+)$/);
-  if (match) recordPaste(match[1]);
+  if (match) {
+    recordPaste(match[1]);
+    initDeleteButton(document.getElementById('delete-paste'), match[1]);
+  }
 }
 initHistoryDropdown(document.getElementById('history-select'));
+attachCopy(document.getElementById('copy-link'), () => window.location.href.split('#')[0]);
 
 const textarea = document.getElementById('paste-content');
 if (textarea && window.hljs) {
-  const badge = document.getElementById('lang-badge');
+  attachCopy(document.getElementById('copy-text'), () => textarea.value);
 
   const editor = document.createElement('div');
   editor.className = 'cj-editor hljs';
@@ -26,21 +36,23 @@ if (textarea && window.hljs) {
   // The URL's extension wins when hljs knows it, so a wrong guess can be fixed
   // by editing the URL; otherwise detect once from the content.
   const ext = window.location.pathname.match(/\.([^./]+)$/)?.[1];
-  const language = ext && window.hljs.getLanguage(ext)
-    ? ext
-    : detectLanguage(window.hljs, textarea.value).language;
+  let language = languageForExt(ext) ?? detectLanguage(window.hljs, textarea.value).language;
 
   const highlight = (el) => {
+    // Most grammars are fetched on demand, so one may not be registered yet;
+    // render as plaintext until it arrives rather than throwing.
+    const usable = window.hljs.getLanguage(language) ? language : 'plaintext';
     el.innerHTML = window.hljs.highlight(el.textContent || '', {
-      language,
+      language: usable,
       ignoreIllegals: true,
     }).value;
   };
 
-  if (badge) {
-    badge.innerHTML = `<span class="lang-name">${window.hljs.getLanguage(language).name}</span>`;
-    badge.hidden = false;
-  }
+  // Re-render once the grammar lands, if it wasn't already bundled.
+  const applyLanguage = () => {
+    highlight(editor);
+    ensureLanguage(language).then(ready => ready && highlight(editor));
+  };
 
   CodeJar(editor, highlight, {
     tab: '  ',
@@ -51,5 +63,48 @@ if (textarea && window.hljs) {
     spellcheck: false,
   });
 
-  highlight(editor);
+  applyLanguage();
+
+  // The same picker as the create page, re-highlighting in place.
+  const picker = document.getElementById('ext');
+  if (picker) {
+    initLangPicker(picker);
+
+    const baseId = window.location.pathname.slice(1).split('.')[0];
+    let programmatic = false;
+
+    const select = (value) => {
+      if (picker.value === value) return;
+      programmatic = true;
+      picker.value = value;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      programmatic = false;
+    };
+
+    // Reflect what is actually on screen, not just what the URL claimed.
+    select(LANG_TO_EXT[language] ?? (picker.value || 'auto'));
+
+    picker.addEventListener('change', () => {
+      if (programmatic) return;
+
+      const choice = picker.value;
+      const current = window.location.pathname.match(/\.([^./]+)$/)?.[1] ?? '';
+      if (choice === current) return;
+
+      // Markdown is rendered server-side, so crossing that line needs a load.
+      if (isMarkdown(choice) || isMarkdown(current)) {
+        window.location.href = `/${baseId}.${choice}`;
+        return;
+      }
+
+      const resolved = choice === 'auto'
+        ? extForLanguage(detectLanguage(window.hljs, textarea.value).language, textarea.value)
+        : choice;
+
+      language = languageForExt(resolved) ?? 'plaintext';
+      applyLanguage();
+      window.history.replaceState(null, '', `/${baseId}.${resolved}`);
+      if (choice === 'auto') select(resolved);
+    });
+  }
 }

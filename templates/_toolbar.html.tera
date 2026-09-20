@@ -1,9 +1,24 @@
         <div class="toolbar">
-          <a class="btn" href="{{ config.server_url | safe }}/">+ new</a>
-          <a class="btn" href="{{ config.server_url | safe }}/{{ id }}">raw</a>
+          <a class="btn" href="/">+ new</a>
           <select id="history-select"><option value="">— history —</option></select>
-          {% if show_lang_badge %}
-          <span id="lang-badge" class="lang-badge" hidden></span>
+          {% if created_note or expires_note %}
+          <span class="expiry-note" title="this paste is deleted automatically when it expires">
+            {% if created_note %}<span>{{ created_note }}</span>{% endif %}
+            {% if expires_note %}<span>{{ expires_note }}</span>{% endif %}
+          </span>
           {% endif %}
+          <select id="ext" title="how this paste is highlighted">
+            {% if ext != "md" %}
+            <option value="auto">auto</option>
+            {% endif %}
+            <option value="md"{% if ext == "md" %} selected{% endif %}>md</option>
+            {% if ext and ext != "md" %}
+            <option value="{{ ext }}" selected>{{ ext }}</option>
+            {% endif %}
+          </select>
+          <button type="button" class="btn" id="copy-text">copy</button>
+          <button type="button" class="btn" id="copy-link">link</button>
+          <a class="btn" href="/{{ id }}">raw</a>
           <a class="btn" href="#docs">api</a>
+          <a class="btn btn-danger" id="delete-paste" hidden>delete</a>
         </div>

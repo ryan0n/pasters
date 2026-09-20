@@ -7,6 +7,8 @@ mod highlight;
 mod cors;
 mod config;
 mod reaper;
+mod delete_token;
+mod expiry;
 
 use rocket::tokio::{fs, io};
 use rocket_dyn_templates::{Template, context};
@@ -28,6 +30,54 @@ use config::Config;
 use cors::Cors;
 use reaper::Reaper;
 
+/// A created paste: the body carries the URL (unchanged), the delete token and
+/// its permalink ride along in headers so one-line consumers keep working.
+#[derive(Responder)]
+pub struct Created {
+    body: String,
+    delete_token: Header<'static>,
+    delete_url: Header<'static>,
+}
+
+/// Either a stored paste or a refusal. Oversized bodies are rejected rather
+/// than silently truncated: `Capped` would otherwise hand back a working URL
+/// holding a cut-off paste.
+#[derive(Responder)]
+pub enum Upload {
+    Stored((Status, Created)),
+    TooLarge((Status, String)),
+}
+
+#[derive(Responder)]
+pub enum HastebinUpload {
+    Stored((ContentType, String)),
+    TooLarge((Status, String)),
+}
+
+/// A served paste, with its remaining lifetime in a header so even a raw
+/// response (which has nowhere to render it) carries the information.
+#[derive(Responder)]
+pub struct PasteResponse {
+    inner: Paste,
+    expires_in: Header<'static>,
+}
+
+#[derive(rocket::serde::Serialize)]
+#[serde(crate = "rocket::serde")]
+struct ExpiryOption {
+    value: &'static str,
+    label: &'static str,
+    selected: bool,
+}
+
+/// `POST /web` answers with a redirect for the plain form, or JSON when the
+/// caller asks for it, so the browser can capture the delete token.
+#[derive(Responder)]
+pub enum WebSubmit {
+    Redirect(Redirect),
+    Json((ContentType, String)),
+}
+
 #[derive(Responder)]
 pub enum Paste {
     Regular(Vec<u8>, ContentType),
@@ -40,37 +90,131 @@ struct PasteForm<'r> {
     #[field(validate = len(1..))]
     content: &'r str,
     ext: &'r str,
+    expires: Option<&'r str>,
     auto_resolved_ext: Option<&'r str>,
 }
 
-#[post("/", data = "<paste>")]
+/// Links a new paste into its expiry bucket. Falls back to `default_expiry`
+/// when the caller didn't pick, and to no expiry at all if that fails: a paste
+/// that outlives its schedule is better than one lost to a bad link.
+async fn schedule_expiry(
+    config: &Config,
+    id: &PasteId<'_>,
+    requested: Option<&str>,
+) -> Option<time::Date> {
+    let choice = requested
+        .filter(|value| !value.is_empty())
+        .unwrap_or(config.default_expiry.as_str());
+
+    let days = expiry::days_for(choice)?;
+    match expiry::schedule(&config.upload_dir.relative(), id.id(), days).await {
+        Ok(date) => Some(date),
+        Err(e) => {
+            warn!("could not schedule expiry for {}: {}", id.id(), e);
+            None
+        }
+    }
+}
+
+/// Moves a paste into the jail instead of unlinking it, so a delete stays
+/// recoverable for the grace period.
+async fn jail_paste(config: &Config, id: &PasteId<'_>) -> Option<()> {
+    let upload = config.upload_dir.relative();
+    let path = id.file_path(config);
+    let due = expiry::expires_on(&path);
+
+    let jail = expiry::jail_bucket(&upload, expiry::jail_date(config.jail_grace()));
+    fs::create_dir_all(&jail).await.ok()?;
+    fs::rename(&path, jail.join(id.id())).await.ok()?;
+
+    if let Some(date) = due {
+        expiry::unschedule(&upload, id.id(), date).await;
+    }
+
+    Some(())
+}
+
+fn resolve_delete<'a>(config: &Config, delete_id: &'a str) -> Option<PasteId<'a>> {
+    use rocket::request::FromParam;
+
+    let secret = config.delete_secret.as_deref()?;
+    let paste_id = delete_token::paste_id_from(secret, delete_id)?;
+    PasteId::from_param(paste_id).ok()
+}
+
+#[post("/?<expires>", data = "<paste>")]
 async fn upload(
+    expires: Option<&str>,
     mut paste: Capped<TempFile<'_>>,
     config: &Config,
-) -> io::Result<(Status, String)> {
+) -> io::Result<Upload> {
+    if oversized(&paste, config) {
+        return Ok(Upload::TooLarge((Status::PayloadTooLarge, too_large(config))));
+    }
+
     let id = PasteId::new(config);
     paste.persist_to(id.file_path(config)).await?;
+    schedule_expiry(config, &id, expires).await;
 
+    let token = config.delete_id(&id);
     let paste_uri = uri!(config.server_url.clone(), get(id));
-    let status = match paste.is_complete() {
-        true => Status::Created,
-        false => Status::PartialContent,
+    let created = Created {
+        delete_url: Header::new("X-Delete-Url", format!("{}/d/{}", config.server_url, token)),
+        delete_token: Header::new("X-Delete-Token", token),
+        body: paste_uri.to_string(),
     };
 
-    Ok((status, paste_uri.to_string()))
+    Ok(Upload::Stored((Status::Created, created)))
+}
+
+/// A caller-supplied extension, accepted only if it is safe to put straight
+/// into a URL. Anything else is treated as no extension at all.
+fn valid_ext(ext: &str) -> Option<&str> {
+    let usable = !ext.is_empty()
+        && ext.len() <= 16
+        && ext.chars().all(|c| c.is_ascii_alphanumeric());
+
+    usable.then_some(ext)
+}
+
+/// True when the body exceeds `paste_limit`, either because Rocket capped it
+/// or because it came in over the limit but under Rocket's read allowance.
+fn oversized(paste: &Capped<TempFile<'_>>, config: &Config) -> bool {
+    !paste.is_complete() || paste.n.written > config.paste_limit.as_u64()
+}
+
+/// The body returned when an upload is over `paste_limit`.
+fn too_large(config: &Config) -> String {
+    format!("paste is larger than the {} limit\n", config.paste_limit)
 }
 
 /// Hastebin-compatible upload endpoint.
 /// Accepts a raw body and returns JSON: `{"key": "<id>"}`.
 /// `web.py` checks for HTTP 200 OK, so we return 200 (not 201).
-#[post("/documents", data = "<paste>")]
+#[post("/documents?<expires>", data = "<paste>")]
 async fn hastebin_upload(
+    expires: Option<&str>,
     mut paste: Capped<TempFile<'_>>,
     config: &Config,
-) -> io::Result<(ContentType, String)> {
+) -> io::Result<HastebinUpload> {
+    if oversized(&paste, config) {
+        return Ok(HastebinUpload::TooLarge((Status::PayloadTooLarge, too_large(config))));
+    }
+
     let id = PasteId::new(config);
     paste.persist_to(id.file_path(config)).await?;
-    Ok((ContentType::JSON, format!("{{\"key\":\"{}\"}}", id.to_path())))
+    schedule_expiry(config, &id, expires).await;
+
+    let token = config.delete_id(&id);
+    let json = format!(
+        "{{\"key\":\"{}\",\"delete_token\":\"{}\",\"delete_url\":\"{}/d/{}\"}}",
+        id.to_path(),
+        token,
+        config.server_url,
+        token,
+    );
+
+    Ok(HastebinUpload::Stored((ContentType::JSON, json)))
 }
 
 /// Hastebin-compatible raw-fetch endpoint.
@@ -104,30 +248,99 @@ async fn hastebin_get(
     Ok(Some((ContentType::JSON, format!("{{\"key\":\"{}\",\"data\":\"{}\"}}", key, content))))
 }
 
-#[post("/web", data = "<form>")]
+#[post("/web?<json>", data = "<form>")]
 async fn web_form_submit(
+    json: Option<&str>,
     form: Form<PasteForm<'_>>,
     highlighter: &State<Highlighter>,
     config: &Config,
-) -> io::Result<Redirect> {
+) -> io::Result<WebSubmit> {
     let content = form.content.trim_matches(|c| c == '\n' || c == '\r');
     let ext = match form.ext {
-        "md" => Some("md"),
         "auto" => form.auto_resolved_ext
             .filter(|e| !e.is_empty())
             .or_else(|| highlighter.guess_ext(content)),
-        _ => None,
+        // Kept for older clients; the picker no longer offers it.
+        "none" => None,
+        chosen => valid_ext(chosen),
     };
 
     let id = PasteId::with_ext(config, ext);
     fs::write(id.file_path(config), content).await?;
-    Ok(Redirect::to(uri!(get(id))))
+    schedule_expiry(config, &id, form.expires).await;
+
+    if json.is_none() {
+        return Ok(WebSubmit::Redirect(Redirect::to(uri!(get(id)))));
+    }
+
+    // The editor POSTs with `?json` so it can stash the delete token before
+    // navigating; the plain <form> still gets the redirect.
+    let token = config.delete_id(&id);
+    let body = format!(
+        "{{\"path\":\"{}\",\"delete_token\":\"{}\",\"delete_url\":\"{}/d/{}\"}}",
+        id.to_path(),
+        token,
+        config.server_url,
+        token,
+    );
+
+    Ok(WebSubmit::Json((ContentType::JSON, body)))
 }
 
-// TODO: Authenticate a delete using some kind of token.
-#[delete("/<id>")]
-async fn delete(id: PasteId<'_>, config: &Config) -> Option<&'static str> {
-    fs::remove_file(&id.file_path(config)).await.map(|_| "deleted\n").ok()
+/// Renders markdown with the very same renderer the paste page uses, so the
+/// editor's live preview cannot drift from the finished article. Cheaper than
+/// shipping a second markdown implementation to the browser, and incapable of
+/// disagreeing with it.
+#[post("/preview", data = "<markdown>")]
+fn preview(
+    markdown: Capped<String>,
+    highlighter: &State<Highlighter>,
+) -> io::Result<(ContentType, String)> {
+    let html = highlighter.render_markdown(markdown.value.as_str())?;
+    Ok((ContentType::HTML, html))
+}
+
+/// Deletes by delete ID, not paste ID: the tag is keyed, so only whoever
+/// created the paste (and was handed the token) can remove it. Pastes created
+/// before this existed have no token and are not deletable over HTTP.
+#[delete("/d/<delete_id>")]
+async fn delete_api(delete_id: &str, config: &Config) -> Option<&'static str> {
+    let id = resolve_delete(config, delete_id)?;
+    jail_paste(config, &id).await?;
+    Some("deleted\n")
+}
+
+/// The delete permalink. Deliberately does NOT delete: link prefetchers, chat
+/// unfurlers and scanners all follow GETs, so this only confirms, and the
+/// deletion happens on the POST below (which works without JavaScript).
+#[get("/d/<delete_id>")]
+async fn delete_confirm(delete_id: &str, config: &Config) -> Option<Template> {
+    let id = resolve_delete(config, delete_id)?;
+    let data = fs::read(&id.file_path(config)).await.ok()?;
+    let preview: String = String::from_utf8_lossy(&data).chars().take(280).collect();
+
+    Some(Template::render("delete", context! {
+        config,
+        id: id.id(),
+        delete_id,
+        preview,
+        deleted: false,
+        jail_grace: config.jail_grace(),
+    }))
+}
+
+#[post("/d/<delete_id>")]
+async fn delete_confirmed(delete_id: &str, config: &Config) -> Option<Template> {
+    let id = resolve_delete(config, delete_id)?;
+    jail_paste(config, &id).await?;
+
+    Some(Template::render("delete", context! {
+        config,
+        id: id.id(),
+        delete_id,
+        deleted: true,
+        jail_grace: config.jail_grace(),
+    }))
 }
 
 #[get("/<id>")]
@@ -136,8 +349,11 @@ async fn get(
     highlighter: &State<Highlighter>,
     http: &State<HttpClient>,
     config: &Config,
-) -> io::Result<Option<Paste>> {
+) -> io::Result<Option<PasteResponse>> {
     let path = id.file_path(config);
+    let expires_in = expiry::expires_on(&path).map(expiry::days_until);
+    let expires_note = expires_in.map(expiry::note);
+    let created_note = expiry::age_days(&path).map(expiry::created_note);
     let data = if path.exists() {
         fs::read(&path).await?
     } else {
@@ -148,21 +364,34 @@ async fn get(
         }
     };
 
-    let paste = match id.ext() {
+    let ext = id.ext();
+    let paste = match ext {
         Some("md" | "mdown" | "markdown") => {
             let string = String::from_utf8_lossy(&data);
             let content = highlighter.render_markdown(&string)?;
-            Paste::Markdown(Template::render("markdown", context! { config, id, content }))
+            Paste::Markdown(Template::render("markdown", context! {
+                config, id, content, expires_note, created_note, ext
+            }))
         }
         Some(_) => {
             let content = String::from_utf8_lossy(&data);
             let paste_uri = id.to_path();
-            Paste::View(Template::render("paste", context! { config, paste_uri, id, content }))
+            Paste::View(Template::render("paste", context! {
+                config, paste_uri, id, content, expires_note, created_note, ext
+            }))
         }
         None => Paste::Regular(data, id.content_type().unwrap_or(ContentType::Plain)),
     };
 
-    Ok(Some(paste))
+    let expires_in = match expires_in {
+        Some(days) => days.to_string(),
+        None => "never".to_string(),
+    };
+
+    Ok(Some(PasteResponse {
+        inner: paste,
+        expires_in: Header::new("X-Paste-Expires-In", expires_in),
+    }))
 }
 
 /// Fetches a paste from the configured upstream URL.
@@ -205,10 +434,19 @@ fn index(config: &Config, os: Option<ClientOs>, flash: Option<FlashMessage>) -> 
         _ => ("unix", "cURL")
     };
 
+    let expiry_options: Vec<ExpiryOption> = expiry::OPTIONS.iter()
+        .map(|(value, label, _)| ExpiryOption {
+            value,
+            label,
+            selected: *value == config.default_expiry,
+        })
+        .collect();
+
     Template::render("index", context! {
         config,
         cmd,
         os,
+        expiry_options,
         error: flash.as_ref().map(FlashMessage::message),
     })
 }
@@ -218,6 +456,31 @@ fn web_form() -> Redirect {
     Redirect::to(uri!(index))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::valid_ext;
+
+    #[test]
+    fn accepts_plain_extensions() {
+        for ext in ["md", "py", "rs", "c", "graphql", "html5"] {
+            assert_eq!(valid_ext(ext), Some(ext));
+        }
+    }
+
+    #[test]
+    fn rejects_anything_url_unsafe() {
+        for ext in ["", "../etc", "a/b", "a.b", "py?x", "a b", "sh;rm", "é", "%2e", "-"] {
+            assert_eq!(valid_ext(ext), None, "{ext}");
+        }
+    }
+
+    #[test]
+    fn rejects_absurd_length() {
+        assert_eq!(valid_ext(&"a".repeat(17)), None);
+        assert_eq!(valid_ext(&"a".repeat(16)), Some("a".repeat(16)).as_deref());
+    }
+}
+
 #[rocket::launch]
 fn rocket() -> _ {
     let http_client = HttpClient::builder()
@@ -225,13 +488,27 @@ fn rocket() -> _ {
         .expect("failed to build HTTP client");
 
     rocket::custom(Config::figment())
-        .mount("/", routes![index, upload, get, delete, web_form, web_form_submit,
-                              hastebin_upload, hastebin_get])
+        .mount("/", routes![index, upload, get, web_form, web_form_submit,
+                              hastebin_upload, hastebin_get,
+                              delete_api, delete_confirm, delete_confirmed, preview])
         .mount("/", FileServer::from("static").rank(-20))
         .manage(Highlighter::default().expect("failed to load syntax highlighter"))
         .manage(http_client)
         .attach(Template::fairing())
         .attach(AdHoc::config::<Config>())
+        .attach(AdHoc::try_on_ignite("Delete Secret", |rocket| async {
+            let secret = rocket.figment().extract_inner::<String>("delete_secret");
+            match secret {
+                Ok(s) if s.len() >= delete_token::MIN_SECRET_LEN => Ok(rocket),
+                _ => {
+                    error!("`delete_secret` must be set to at least {} characters.",
+                        delete_token::MIN_SECRET_LEN);
+                    error_!("set PASTE_DELETE_SECRET (pasters/.env) — without it, \
+                        anyone could forge a delete token for any paste");
+                    Err(rocket)
+                }
+            }
+        }))
         .attach(Reaper::fairing())
         .attach(Cors::fairing())
         .attach(AdHoc::on_response("static asset caching", |req, res| Box::pin(async move {

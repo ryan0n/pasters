@@ -1,5 +1,5 @@
     <header class="site-header">
-      <a href="{{ config.server_url | safe }}/" style="text-decoration:none">
+      <a href="/" style="text-decoration:none">
         <span class="brand">PASTE<span class="brand-rs">RS</span></span>
       </a>
       <span class="brand-sub">// minimalist pastebin</span>

@@ -19,6 +19,9 @@ rocket = "0.5"
 rocket_dyn_templates = { version = "0.2", features = ["tera"] }
 yansi = "1.0.0-rc"
 rand = "0.8"
+ring = "0.17"
+time = "0.3"
+libc = "0.2"
 syntect = "5"
 comrak = { version = "0.26", default-features = false }
 futures = "0.3"

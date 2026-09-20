@@ -8,15 +8,15 @@
     {% if canonical_url %}
     <link href="{{ canonical_url | safe }}" rel="canonical">
     {% endif %}
-    <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-32x32.png" sizes="32x32">
-    <link rel="icon" type="image/png" href="{{ config.server_url | safe }}/favicon-16x16.png" sizes="16x16">
-    <link rel="mask-icon" href="{{ config.server_url | safe }}/safari-pinned-tab.svg" color="#5bbad5">
-    <link rel="stylesheet" href="{{ config.server_url | safe }}/normalize.min.css">
+    <link rel="icon" type="image/png" href="/favicon-32x32.png" sizes="32x32">
+    <link rel="icon" type="image/png" href="/favicon-16x16.png" sizes="16x16">
+    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#5bbad5">
+    <link rel="stylesheet" href="/normalize.min.css">
     {% if use_hljs %}
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
     {% endif %}
     {% if use_markdown_css %}
-    <link rel="stylesheet" href="{{ config.server_url | safe }}/markdown.min.css">
+    <link rel="stylesheet" href="/markdown.min.css">
     {% endif %}
     {% include "_styles" %}
     {% if use_hljs %}

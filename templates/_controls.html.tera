@@ -3,9 +3,13 @@
             <select name="ext" id="ext">
               <option value="auto" selected>auto</option>
               <option value="md">md</option>
-              <option value="none">none</option>
+            </select>
+            <select name="expires" id="expires" title="when this paste expires">
+              {% for opt in expiry_options %}
+              <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
+              {% endfor %}
             </select>
             <select id="history-select"><option value="">— history —</option></select>
-            <span id="lang-badge" class="lang-badge" hidden></span>
+            <button type="button" class="btn-api btn-toggle" id="preview-toggle" hidden aria-pressed="false">preview</button>
             <a href="#docs" class="btn-api">api</a>
           </div>
