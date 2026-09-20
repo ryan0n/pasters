@@ -20,8 +20,10 @@ impl Highlighter {
     /// Best-guesses a file extension from the paste's contents, based on the
     /// first line (shebangs, modelines, etc.). Returns `None` if nothing matches.
     pub fn guess_ext(&self, content: &str) -> Option<&str> {
+        // syntect matches its first-line regexes against the whole string it is
+        // given, and `^` matches at every line start, so pass only the first line.
         self.syntaxes
-            .find_syntax_by_first_line(content)
+            .find_syntax_by_first_line(content.lines().next()?)
             .and_then(|syntax| syntax.file_extensions.first())
             .map(String::as_str)
     }
@@ -85,5 +87,19 @@ impl Highlighter {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Highlighter;
+
+    #[test]
+    fn guess_ext_only_looks_at_the_first_line() {
+        let highlighter = Highlighter::default().unwrap();
+        assert_eq!(highlighter.guess_ext("#!/bin/bash\necho hi\n"), Some("sh"));
+        assert_eq!(highlighter.guess_ext("<?xml version=\"1.0\"?>\n<a/>\n"), Some("xml"));
+        assert_eq!(highlighter.guess_ext("Some notes\n\n```\n#!/bin/bash\necho hi\n```\n"), None);
+        assert_eq!(highlighter.guess_ext(""), None);
     }
 }

@@ -19,7 +19,7 @@ use rocket::fairing::AdHoc;
 use rocket::response::Redirect;
 use rocket::request::FlashMessage;
 use rocket::fs::{FileServer, TempFile};
-use rocket::http::{Status, ContentType};
+use rocket::http::{Status, ContentType, Header};
 
 use paste_id::PasteId;
 use os_header::ClientOs;
@@ -234,4 +234,12 @@ fn rocket() -> _ {
         .attach(AdHoc::config::<Config>())
         .attach(Reaper::fairing())
         .attach(Cors::fairing())
+        .attach(AdHoc::on_response("static asset caching", |req, res| Box::pin(async move {
+            // Served straight from disk with no validators, so browsers must
+            // revalidate or an edit never reaches them.
+            let path = req.uri().path();
+            if path.ends_with(".js") || path.ends_with(".css") {
+                res.set_header(Header::new("Cache-Control", "no-cache"));
+            }
+        })))
 }

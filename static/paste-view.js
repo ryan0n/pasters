@@ -1,7 +1,6 @@
 import { CodeJar } from "https://cdn.jsdelivr.net/npm/codejar@4.3.0/dist/codejar.min.js";
 import { initHistoryDropdown, recordPaste } from './history.js';
-
-const MIN_RELEVANCE = 3;
+import { detectLanguage } from './lang-detect.js';
 
 // Record this paste visit and init the history dropdown
 {
@@ -24,20 +23,24 @@ if (textarea && window.hljs) {
   textarea.style.display = 'none';
   textarea.parentNode.insertBefore(editor, textarea);
 
+  // The URL's extension wins when hljs knows it, so a wrong guess can be fixed
+  // by editing the URL; otherwise detect once from the content.
+  const ext = window.location.pathname.match(/\.([^./]+)$/)?.[1];
+  const language = ext && window.hljs.getLanguage(ext)
+    ? ext
+    : detectLanguage(window.hljs, textarea.value).language;
+
   const highlight = (el) => {
-    const result = window.hljs.highlightAuto(el.textContent || '');
-    el.innerHTML = result.value;
-    if (badge) {
-      if (result.language && result.relevance >= MIN_RELEVANCE) {
-        badge.innerHTML =
-          `<span class="lang-name">${result.language}</span> ` +
-          `<span class="lang-conf">(${Math.round(result.relevance)})</span>`;
-        badge.hidden = false;
-      } else {
-        badge.hidden = true;
-      }
-    }
+    el.innerHTML = window.hljs.highlight(el.textContent || '', {
+      language,
+      ignoreIllegals: true,
+    }).value;
   };
+
+  if (badge) {
+    badge.innerHTML = `<span class="lang-name">${window.hljs.getLanguage(language).name}</span>`;
+    badge.hidden = false;
+  }
 
   CodeJar(editor, highlight, {
     tab: '  ',
