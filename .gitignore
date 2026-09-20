@@ -1,3 +1,4 @@
+md/
 target
 .cargo
 *.sh
@@ -5,3 +6,5 @@ target
 Paste.toml
 upload/**/*
 !upload/README
+main
+.claude
