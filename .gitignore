@@ -8,3 +8,6 @@ upload/**/*
 !upload/README
 main
 .claude
+
+# restored by `npm ci`; only needed to run the frontend tests
+node_modules
