@@ -25,6 +25,15 @@ pub const OPTIONS: &[(&str, &str, i64)] = &[
     ("never", "never", 0),
 ];
 
+/// What an `expires` value that is not one of OPTIONS means. A typo or an unknown format such as `1` or `30d`
+/// must not keep a paste forever, so it gets a month rather than "never".
+pub const UNKNOWN_FALLBACK: &str = "1m";
+
+/// The OPTIONS token a caller's `expires` value stands for: itself when known, else UNKNOWN_FALLBACK.
+pub fn resolve(value: &str) -> &str {
+    if OPTIONS.iter().any(|(token, _, _)| *token == value) { value } else { UNKNOWN_FALLBACK }
+}
+
 /// Days for a form value, or `None` for "never" and anything unrecognised.
 pub fn days_for(value: &str) -> Option<i64> {
     OPTIONS.iter()
@@ -190,6 +199,17 @@ mod tests {
         assert_eq!(days_for("never"), None);
         assert_eq!(days_for("bogus"), None);
         assert_eq!(days_for(""), None);
+    }
+
+    #[test]
+    fn unknown_values_resolve_to_a_month_not_never() {
+        assert_eq!(resolve("1d"), "1d");
+        assert_eq!(resolve("never"), "never");
+        assert_eq!(resolve("1"), "1m");
+        assert_eq!(resolve("30d"), "1m");
+        assert_eq!(resolve("bogus"), "1m");
+        assert_eq!(days_for(resolve("1")), Some(30));
+        assert_eq!(days_for(resolve("never")), None);
     }
 
     #[test]

@@ -95,16 +95,18 @@ struct PasteForm<'r> {
 }
 
 /// Links a new paste into its expiry bucket. Falls back to `default_expiry`
-/// when the caller didn't pick, and to no expiry at all if that fails: a paste
-/// that outlives its schedule is better than one lost to a bad link.
+/// when the caller didn't pick, to a month (`expiry::UNKNOWN_FALLBACK`) when it
+/// picked something unrecognised, and to no expiry at all if linking fails: a
+/// paste that outlives its schedule is better than one lost to a bad link.
 async fn schedule_expiry(
     config: &Config,
     id: &PasteId<'_>,
     requested: Option<&str>,
 ) -> Option<time::Date> {
-    let choice = requested
-        .filter(|value| !value.is_empty())
-        .unwrap_or(config.default_expiry.as_str());
+    let choice = match requested.filter(|value| !value.is_empty()) {
+        Some(value) => expiry::resolve(value),
+        None => config.default_expiry.as_str(),
+    };
 
     let days = expiry::days_for(choice)?;
     match expiry::schedule(&config.upload_dir.relative(), id.id(), days).await {
