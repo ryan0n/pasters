@@ -1,5 +1,5 @@
 // Paste language detection for the web editor. hljs auto-detection alone
-// guesses poorly on pastes (see md/md/20260919_fix_lang_detection.md), so JSON
+// guesses poorly on pastes, so JSON
 // and markdown are recognised structurally first, then hljs picks among
 // AUTO_LANGUAGES, and implausible or prose-like results fall back to plain text.
 

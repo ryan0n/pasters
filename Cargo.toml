@@ -1,10 +1,10 @@
 [package]
-name = "rktpb"
-version = "1.0.0"
-authors = ["Sergio Benitez <sb@sergio.bz>"]
+name = "pasters"
+version = "2.0.0"
+authors = ["Sergio Benitez <sb@sergio.bz>", "Ryan Wright (ryan0n)"]
 edition = "2021"
 description = "A pastebin that does just enough to be really useful."
-repository = "https://github.com/SergioBenitez/rktpb"
+repository = "https://github.com/ryan0n/pasters"
 readme = "README.md"
 keywords = ["pastebin", "rocket", "server", "markdown", "highlight"]
 license = "AGPL-3.0-only"
@@ -15,7 +15,7 @@ large_enum_variant = "allow"
 mutable_key_type = "allow"
 
 [dependencies]
-rocket = "0.5"
+rocket = { version = "0.5", features = ["json"] }
 rocket_dyn_templates = { version = "0.2", features = ["tera"] }
 yansi = "1.0.0-rc"
 rand = "0.8"

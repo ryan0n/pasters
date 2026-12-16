@@ -33,7 +33,7 @@ pub struct Config {
     /// Optional upstream to fetch pastes from when not found locally.
     /// The paste ID (e.g. `abc` or `abc.py`) is appended as the `p` query
     /// parameter: `<upstream_paste_url>?p=<id>`.
-    /// Example: `http://nginx-php/paste.rs/paste_file.php`
+    /// Example: `https://old-pastes.example.com/fetch`
     pub upstream_paste_url: Option<String>,
 }
 
@@ -75,7 +75,7 @@ impl Config {
         figment = figment
             .join(Serialized::defaults(Config {
                 id_length: 3,
-                paste_limit: 384.kibibytes(),
+                paste_limit: 8.mebibytes(),
                 server_url: default_server_url,
                 upload_dir: "upload".into(),
                 delete_secret: None,

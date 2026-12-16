@@ -20,6 +20,7 @@ use rocket::data::Capped;
 use rocket::fairing::AdHoc;
 use rocket::response::Redirect;
 use rocket::request::FlashMessage;
+use rocket::serde::json::{json, Value};
 use rocket::fs::{FileServer, TempFile};
 use rocket::http::{Status, ContentType, Header};
 
@@ -50,7 +51,7 @@ pub enum Upload {
 
 #[derive(Responder)]
 pub enum HastebinUpload {
-    Stored((ContentType, String)),
+    Stored(Value),
     TooLarge((Status, String)),
 }
 
@@ -75,7 +76,7 @@ struct ExpiryOption {
 #[derive(Responder)]
 pub enum WebSubmit {
     Redirect(Redirect),
-    Json((ContentType, String)),
+    Json(Value),
 }
 
 #[derive(Responder)]
@@ -208,15 +209,11 @@ async fn hastebin_upload(
     schedule_expiry(config, &id, expires).await;
 
     let token = config.delete_id(&id);
-    let json = format!(
-        "{{\"key\":\"{}\",\"delete_token\":\"{}\",\"delete_url\":\"{}/d/{}\"}}",
-        id.to_path(),
-        token,
-        config.server_url,
-        token,
-    );
-
-    Ok(HastebinUpload::Stored((ContentType::JSON, json)))
+    Ok(HastebinUpload::Stored(json!({
+        "key": id.to_path(),
+        "delete_url": format!("{}/d/{}", config.server_url, token),
+        "delete_token": token,
+    })))
 }
 
 /// Hastebin-compatible raw-fetch endpoint.
@@ -226,7 +223,7 @@ async fn hastebin_get(
     key: &str,
     http: &State<HttpClient>,
     config: &Config,
-) -> io::Result<Option<(ContentType, String)>> {
+) -> io::Result<Option<Value>> {
     use rocket::request::FromParam;
     let id = match PasteId::from_param(key) {
         Ok(id) => id,
@@ -243,11 +240,11 @@ async fn hastebin_get(
         }
     };
 
-    // Escape backslashes and double-quotes so the content is valid JSON.
-    let content = String::from_utf8_lossy(&data)
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"");
-    Ok(Some((ContentType::JSON, format!("{{\"key\":\"{}\",\"data\":\"{}\"}}", key, content))))
+    Ok(Some(hastebin_document(key, &data)))
+}
+
+fn hastebin_document(key: &str, data: &[u8]) -> Value {
+    json!({ "key": key, "data": String::from_utf8_lossy(data) })
 }
 
 #[post("/web?<json>", data = "<form>")]
@@ -278,15 +275,11 @@ async fn web_form_submit(
     // The editor POSTs with `?json` so it can stash the delete token before
     // navigating; the plain <form> still gets the redirect.
     let token = config.delete_id(&id);
-    let body = format!(
-        "{{\"path\":\"{}\",\"delete_token\":\"{}\",\"delete_url\":\"{}/d/{}\"}}",
-        id.to_path(),
-        token,
-        config.server_url,
-        token,
-    );
-
-    Ok(WebSubmit::Json((ContentType::JSON, body)))
+    Ok(WebSubmit::Json(json!({
+        "path": id.to_path(),
+        "delete_url": format!("{}/d/{}", config.server_url, token),
+        "delete_token": token,
+    })))
 }
 
 /// Renders markdown with the very same renderer the paste page uses, so the
@@ -460,7 +453,16 @@ fn web_form() -> Redirect {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_ext;
+    use super::{hastebin_document, valid_ext};
+
+    #[test]
+    fn hastebin_json_survives_control_characters() {
+        let text = "a \"quoted\" line\n\ttab \\ backslash\r\n";
+        let body = hastebin_document("aB3xZ", text.as_bytes()).to_string();
+        let parsed: rocket::serde::json::Value = rocket::serde::json::from_str(&body).unwrap();
+        assert_eq!(parsed["key"], "aB3xZ");
+        assert_eq!(parsed["data"], text);
+    }
 
     #[test]
     fn accepts_plain_extensions() {
@@ -505,7 +507,7 @@ fn rocket() -> _ {
                 _ => {
                     error!("`delete_secret` must be set to at least {} characters.",
                         delete_token::MIN_SECRET_LEN);
-                    error_!("set PASTE_DELETE_SECRET (pasters/.env) — without it, \
+                    error_!("set PASTE_DELETE_SECRET — without it, \
                         anyone could forge a delete token for any paste");
                     Err(rocket)
                 }

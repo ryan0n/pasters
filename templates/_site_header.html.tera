@@ -3,4 +3,5 @@
         <span class="brand">PASTE<span class="brand-rs">RS</span></span>
       </a>
       <span class="brand-sub">// minimalist pastebin</span>
+      <a class="source-link" href="https://github.com/ryan0n/pasters">source</a>
     </header>
