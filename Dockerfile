@@ -1,5 +1,7 @@
-# Docker official images, from the AWS mirror: no Docker Hub rate limits or login.
-FROM public.ecr.aws/docker/library/rust:1.97-slim-trixie AS build
+# CI points this at a mirror, because Docker Hub refuses GitHub's shared runners.
+ARG BASE_REGISTRY=docker.io/library
+
+FROM ${BASE_REGISTRY}/rust:1.97-slim-trixie AS build
 WORKDIR /build
 COPY . .
 # The target directory is a cache mount, so the binary has to be copied out of it.
@@ -8,7 +10,7 @@ RUN --mount=type=cache,id=pasters-target,target=/build/target \
     cargo build --release --locked \
     && strip -o /pasters target/release/pasters
 
-FROM public.ecr.aws/docker/library/debian:trixie-slim
+FROM ${BASE_REGISTRY}/debian:trixie-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \

@@ -1,7 +1,10 @@
 services:
   pasters:
     image: ghcr.io/ryan0n/pasters:latest
-    build: .
+    build:
+      context: .
+      args:
+        BASE_REGISTRY: ${BASE_REGISTRY:-docker.io/library}
     restart: unless-stopped
     ports:
       - "${PASTERS_PORT:-8000}:8000"
