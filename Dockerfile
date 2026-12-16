@@ -1,43 +1,40 @@
-FROM docker.io/rust:1-slim-bookworm AS build
+# syntax=docker/dockerfile:1
 
-ARG target=rktpb
-
+FROM rust:1.97-slim-trixie AS build
 WORKDIR /build
-
 COPY . .
-
-RUN apt-get update && apt-get update && apt-get install -y nodejs npm
-RUN npm install -g csso-cli
-RUN for f in markdown normalize; do csso -o "static/$f.min.css" "static/$f.css"; done;
-
-RUN --mount=type=cache,target=/build/target \
+# The target directory is a cache mount, so the binary has to be copied out of it.
+RUN --mount=type=cache,id=pasters-target,target=/build/target \
     --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    set -eux; \
-    cargo build --release; \
-    objcopy --compress-debug-sections target/release/$target ./main
+    cargo build --release --locked \
+    && strip -o /pasters target/release/pasters
 
-################################################################################
-
-FROM docker.io/debian:trixie-slim
+FROM debian:trixie-slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 pasters \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin pasters \
+    && install -d -o pasters -g pasters /data
 
 WORKDIR /app
+COPY --from=build /pasters /usr/local/bin/pasters
+COPY static ./static
+COPY templates ./templates
 
-COPY --from=build /build/main /build/Paste.tom[l] ./
-COPY --from=build /build/stati[c] ./static
-COPY --from=build /build/template[s] ./templates
+ENV PASTE_ADDRESS=0.0.0.0 \
+    PASTE_PORT=8000 \
+    PASTE_UPLOAD_DIR=/data \
+    PASTE_CLI_COLORS=false
 
-RUN mkdir upload
-ENV PASTE_UPLOAD_DIR=upload
-ENV PASTE_ADDRESS=0.0.0.0
-ENV PASTE_PORT=80   
+LABEL org.opencontainers.image.title="pasters" \
+      org.opencontainers.image.description="A small, file-backed pastebin with a web editor and a curl-friendly API" \
+      org.opencontainers.image.source="https://github.com/ryan0n/pasters" \
+      org.opencontainers.image.licenses="AGPL-3.0-only"
 
-RUN apt-get update && apt-get install -y nodejs npm file procps curl \
-    && npm install -g csso-cli \
-    && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y;
-
-ENV PATH="/root/.cargo/bin:${PATH}"
-
-COPY ./pastectl.sh /pastectl.sh
-
-CMD /pastectl.sh start
+USER pasters
+VOLUME /data
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
+    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/"]
+CMD ["pasters"]

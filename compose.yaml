@@ -1,0 +1,27 @@
+services:
+  pasters:
+    image: ghcr.io/ryan0n/pasters:latest
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PASTERS_PORT:-8000}:8000"
+    # Any other PASTE_* option from the README can be set in .env too.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PASTE_DELETE_SECRET: ${PASTE_DELETE_SECRET:?set it in .env, see .env.example}
+      PASTE_SERVER_URL: ${PASTE_SERVER_URL:-http://localhost:${PASTERS_PORT:-8000}}
+      PASTE_ID_LENGTH: ${PASTE_ID_LENGTH:-5}
+    volumes:
+      - pastes:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  pastes:

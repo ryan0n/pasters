@@ -1,5 +1,7 @@
-target
-upload
-*.template
-.cargo
-**/*.tar.gz
+# Allow-list: only what the build needs, so secrets and pastes can't end up in an image.
+*
+!Cargo.toml
+!Cargo.lock
+!src
+!static
+!templates
