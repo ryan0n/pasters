@@ -24,8 +24,10 @@ curl -fsS -D "$tmp/headers" "$base/$id" | cmp - "$tmp/paste" || fail "raw paste 
 [[ $(header x-paste-expires-in) == 1 ]] || fail "wrong expiry header"
 echo "ok: raw content and expiry"
 
-curl -fsS "$base/$id.md" | grep -q 'class="markdown-body"><h1>' || fail "markdown not rendered"
-curl -fsS "$base/$id.txt" | grep -q 'id="paste-content"' || fail "viewer page broken"
+curl -fsS "$base/$id.md" -o "$tmp/page"
+grep -q 'class="markdown-body"><h1>' "$tmp/page" || fail "markdown not rendered"
+curl -fsS "$base/$id.txt" -o "$tmp/page"
+grep -q 'id="paste-content"' "$tmp/page" || fail "viewer page broken"
 echo "ok: rendered pages"
 
 curl -fsS "$base/documents/$id" | jq -j .data | cmp - "$tmp/paste" || fail "Hastebin JSON differs"
