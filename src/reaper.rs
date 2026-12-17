@@ -31,6 +31,8 @@ pub struct Reaper {
     reap_interval: Option<Duration>,
     jail_grace_days: Option<i64>,
     upload_dir: PathBuf,
+    /// Replaced by `default_expiry`; only read to warn about it.
+    max_age: Option<rocket::serde::de::IgnoredAny>,
 }
 
 #[derive(Default)]
@@ -62,12 +64,16 @@ impl Reaper {
             let name = entry.file_name();
             let content = self.upload_dir.join(&name);
 
-            // A paste deleted ahead of time leaves its link behind; dropping
-            // the link is all that is left to do.
-            match tokio::fs::rename(&content, jail.join(&name)).await {
-                Ok(()) => moved += 1,
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => warn!("could not jail {:?}: {}", name, e),
+            // When the paste is gone, or a newer one has its ID, dropping the
+            // link is all that is left to do.
+            if expiry::same_file(&content, &entry.path()) {
+                if let Err(e) = tokio::fs::rename(&content, jail.join(&name)).await {
+                    // The link is the only record of the due date: keep it, so
+                    // the next tick tries again.
+                    warn!("could not jail {:?}: {}", name, e);
+                    continue;
+                }
+                moved += 1;
             }
 
             let _ = tokio::fs::remove_file(entry.path()).await;
@@ -90,15 +96,14 @@ impl Reaper {
         if let Ok(mut buckets) = tokio::fs::read_dir(&expire_root).await {
             while let Some(entry) = buckets.next_entry().await? {
                 let name = entry.file_name();
-                let due = match expiry::parse_bucket(&name.to_string_lossy()) {
-                    Some(date) if date <= today => date,
+                match expiry::parse_bucket(&name.to_string_lossy()) {
+                    Some(date) if expiry::is_over(date) => {}
                     _ => continue,
-                };
+                }
 
                 tokio::fs::create_dir_all(&jail).await?;
                 stats.jailed += self.jail_bucket(&entry.path(), &jail).await?;
                 stats.buckets += 1;
-                let _ = due;
             }
         }
 
@@ -158,6 +163,11 @@ impl Fairing for Reaper {
         info_!("jail grace: {} days", self.jail_grace().magenta());
         info_!("interval: {}", humantime::format_duration(self.interval()).magenta());
 
+        if self.max_age.is_some() {
+            warn_!("`max_age` is ignored: pastes get `default_expiry` when they are created");
+            warn_!("to expire older ones too, run scripts/backfill-expiry.py");
+        }
+
         if let Some(i) = self.reap_interval {
             if i < MIN_INTERVAL {
                 let f = humantime::format_duration(i);
@@ -180,5 +190,64 @@ impl Fairing for Reaper {
                 tokio::time::sleep(reaper.interval()).await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reaper(test: &str) -> Reaper {
+        let upload_dir = std::env::temp_dir().join(format!("reaper-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&upload_dir);
+        std::fs::create_dir_all(&upload_dir).unwrap();
+        Reaper { reap_interval: None, jail_grace_days: None, upload_dir, max_age: None }
+    }
+
+    /// Creates a paste with a link in the bucket `days` from today.
+    fn paste_due(reaper: &Reaper, id: &str, days: i64) -> PathBuf {
+        let bucket = expiry::expire_bucket(&reaper.upload_dir, expiry::today() + Days::days(days));
+        std::fs::create_dir_all(&bucket).unwrap();
+        std::fs::write(reaper.upload_dir.join(id), id).unwrap();
+        std::fs::hard_link(reaper.upload_dir.join(id), bucket.join(id)).unwrap();
+        bucket.join(id)
+    }
+
+    #[rocket::async_test]
+    async fn jails_only_pastes_whose_due_day_is_over() {
+        let reaper = reaper("due");
+        paste_due(&reaper, "old", -1);
+        paste_due(&reaper, "today", 0);
+        assert_eq!(reaper.reap().await.unwrap().jailed, 1);
+        assert!(!reaper.upload_dir.join("old").exists());
+        assert!(reaper.upload_dir.join("today").exists());
+        std::fs::remove_dir_all(&reaper.upload_dir).unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_stale_link_does_not_take_a_newer_paste() {
+        let reaper = reaper("stale");
+        let link = paste_due(&reaper, "abc", -1);
+        std::fs::remove_file(reaper.upload_dir.join("abc")).unwrap();
+        std::fs::write(reaper.upload_dir.join("abc"), "newer").unwrap();
+        assert_eq!(reaper.reap().await.unwrap().jailed, 0);
+        assert!(reaper.upload_dir.join("abc").exists());
+        assert!(!link.exists());
+        std::fs::remove_dir_all(&reaper.upload_dir).unwrap();
+    }
+
+    #[rocket::async_test]
+    async fn a_failed_move_is_retried() {
+        let reaper = reaper("retry");
+        let link = paste_due(&reaper, "abc", -1);
+        let jail = reaper.upload_dir.join("jail");
+        // A directory in the way makes the rename fail.
+        std::fs::create_dir_all(jail.join("abc")).unwrap();
+        assert_eq!(reaper.jail_bucket(link.parent().unwrap(), &jail).await.unwrap(), 0);
+        assert!(link.exists());
+        std::fs::remove_dir(jail.join("abc")).unwrap();
+        assert_eq!(reaper.jail_bucket(link.parent().unwrap(), &jail).await.unwrap(), 1);
+        assert!(!link.exists());
+        std::fs::remove_dir_all(&reaper.upload_dir).unwrap();
     }
 }

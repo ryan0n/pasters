@@ -91,15 +91,15 @@ if (textarea && window.hljs) {
       const current = window.location.pathname.match(/\.([^./]+)$/)?.[1] ?? '';
       if (choice === current) return;
 
-      // Markdown is rendered server-side, so crossing that line needs a load.
-      if (isMarkdown(choice) || isMarkdown(current)) {
-        window.location.href = `/${baseId}.${choice}`;
-        return;
-      }
-
       const resolved = choice === 'auto'
         ? extForLanguage(detectLanguage(window.hljs, textarea.value).language, textarea.value)
         : choice;
+
+      // Markdown is rendered server-side, so crossing that line needs a load.
+      if (isMarkdown(resolved) !== isMarkdown(current)) {
+        window.location.href = `/${baseId}.${resolved}`;
+        return;
+      }
 
       language = languageForExt(resolved) ?? 'plaintext';
       applyLanguage();

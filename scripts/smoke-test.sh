@@ -31,6 +31,10 @@ echo "ok: rendered pages"
 curl -fsS "$base/documents/$id" | jq -j .data | cmp - "$tmp/paste" || fail "Hastebin JSON differs"
 echo "ok: Hastebin API"
 
+curl -fsS -o /dev/null -D "$tmp/headers" --data-binary "@$tmp/paste" "$base/preview"
+[[ $(header content-security-policy) == "sandbox;" ]] || fail "preview is not sandboxed"
+echo "ok: preview"
+
 for asset in editor.js markdown.css normalize.css; do
   [[ $(status "$base/$asset") == 200 ]] || fail "missing asset $asset"
 done

@@ -37,5 +37,5 @@ USER pasters
 VOLUME /data
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
-    CMD ["curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/"]
+    CMD curl -fsS -o /dev/null "http://127.0.0.1:$PASTE_PORT/"
 CMD ["pasters"]
