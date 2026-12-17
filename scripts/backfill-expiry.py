@@ -38,7 +38,7 @@ def candidates(upload):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("upload", help="the paste directory, e.g. /root/docker/storage/paste")
+    ap.add_argument("upload", help="the paste directory, i.e. upload_dir")
     ap.add_argument("--apply", action="store_true", help="actually create links (default: dry run)")
     ap.add_argument("--start-days", type=int, default=365, help="first due date, days from today")
     ap.add_argument("--spread-days", type=int, default=365, help="window to spread across")

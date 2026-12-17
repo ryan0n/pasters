@@ -54,6 +54,7 @@ make 2>&1 | curl --data-binary @- "http://localhost:8000/?expires=1w"
 ```
 
 `expires` is one of `1d`, `1w`, `1m`, `1y` or `never`. Anything else counts as `1m`.
+Expiry works in whole UTC days: a paste stays up until the end of its last day.
 Every paste is served with an `X-Paste-Expires-In` header giving the days left.
 
 The response to `POST /` carries an `X-Delete-Token` header, and `X-Delete-Url`
@@ -76,7 +77,7 @@ Set options as environment variables, in upper case with a `PASTE_` prefix
 | `server_url` | `http://{address}:{port}` | Public URL, used to build paste links. Compose uses `http://localhost:8000`. |
 | `id_length` | `3` | Length of paste IDs. Compose uses `5`. |
 | `paste_limit` | `8MiB` | Largest paste accepted. Larger ones get a 413. |
-| `default_expiry` | `1y` | Used when a paste doesn't ask for an expiry. |
+| `default_expiry` | `1y` | Used when a paste doesn't ask for an expiry. Takes the same values as `expires`. |
 | `jail_grace_days` | `21` | Days an expired or deleted paste stays recoverable. |
 | `reap_interval` | `5 minutes` | How often expired pastes are swept up. |
 | `upload_dir` | `upload` | Where pastes are stored. The image uses `/data`. |
@@ -85,8 +86,8 @@ Set options as environment variables, in upper case with a `PASTE_` prefix
 | `address`, `port` | `127.0.0.1`, `8000` | Listen address. The image uses `0.0.0.0`. |
 | `ip_header` | `X-Real-IP` | Header holding the client's IP, for logs. |
 
-IDs are random and not checked against existing pastes, so use a longer `id_length`
-on a busy site: a collision overwrites the older paste.
+IDs are random, and anyone can read a paste whose ID they guess, so use a longer
+`id_length` if that worries you.
 
 Other [Rocket settings](https://rocket.rs/guide/v0.5/configuration/) work the same
 way. You can also use a TOML file: copy [`Paste.toml.template`](Paste.toml.template)
@@ -111,6 +112,11 @@ mkdir data && sudo chown 10001:10001 data
 (`rsync -aHX`). Expiry dates are stored as hard links under `.expire/`.
 
 **Updating.** `git pull`, then `docker compose up -d --build`.
+
+**Coming from rktpb.** `max_age` is gone: each paste gets its expiry when it is
+created, so existing pastes have none and are kept. To give them one, run
+`scripts/backfill-expiry.py <upload directory>`. It only prints its plan until you
+add `--apply`.
 
 ## Development
 
