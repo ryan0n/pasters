@@ -12,7 +12,8 @@
       <div class="view-container">
         {% set show_lang_badge = true %}
         {% include "_toolbar" %}
-        <textarea name="content" id="paste-content" readonly>{{ content }}</textarea>
+        <textarea name="content" id="paste-content" readonly>
+{{ content }}</textarea>
       </div>
 
       {% include "_docs" %}

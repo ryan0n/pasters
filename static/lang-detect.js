@@ -243,8 +243,11 @@ export function detectLanguage(hljs, code) {
   if (!code.trim()) return { language: 'plaintext', why: 'empty' };
   if (isJson(code)) return { language: 'json', why: 'json' };
 
-  const cut = code.length > DETECT_LIMIT ? code.lastIndexOf('\n', DETECT_LIMIT) : -1;
-  const text = cut > 0 ? code.slice(0, cut) : code;
+  let text = code;
+  if (code.length > DETECT_LIMIT) {
+    const cut = code.lastIndexOf('\n', DETECT_LIMIT);
+    text = code.slice(0, cut > 0 ? cut : DETECT_LIMIT);
+  }
   const declared = declaredLanguage(text);
   if (declared) return { language: declared, why: 'declared by first line' };
 
