@@ -1,0 +1,12 @@
+{
+  "name": "pasters-frontend-tests",
+  "private": true,
+  "type": "module",
+  "description": "Tests for the static/ ES modules. The site itself has no build step; this exists only so the browser-side logic is covered.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.0"
+  }
+}

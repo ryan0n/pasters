@@ -23,7 +23,7 @@
             <span class="method">POST</span>
             <span class="path">{{ config.server_url | safe }}/</span>
           </div>
-          <p>Upload a paste. Returns a link. <code>201</code> = complete, <code>206</code> = truncated (paste exceeded max size). Heavily rate limited.</p>
+          <p>Upload a paste. Returns a link. <code>201</code> = created, <code>413</code> = refused, larger than {{ config.paste_limit }}.</p>
           <pre class="code-block">curl --data-binary @file.txt {{ config.server_url | safe }}/
 echo "Hello, world." | curl --data-binary @- {{ config.server_url | safe }}/
 echo "Bye." | curl --data-binary @- "{{ config.server_url | safe }}/?expires=1w"</pre>

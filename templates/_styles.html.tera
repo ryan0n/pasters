@@ -43,6 +43,8 @@
         font-size: 12px;
       }
 
+      .source-link { margin-left: auto; font-size: 12px; }
+
       /* ── Layout ──────────────────────────────────────────── */
       /* Code wants width; prose does not. The wrapper grows for the editor
          and log dumps, and the prose surfaces below cap their own measure. */

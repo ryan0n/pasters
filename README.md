@@ -1,143 +1,140 @@
-# Rocket Powered Pastebin (`rktpb` | [`paste.rs`])
+# pasters
 
-A pastebin that does just enough to be _really_ useful.
+A small pastebin with a web editor and an API you can use from `curl`. It is the
+code behind [pasters.io](https://pasters.io).
 
-  - [x] Really fast, really lightweight.
-  - [x] Renders _markdown_ like GitHub.
-  - [x] Highlights `source code`.
-  - [x] Returns plain text, too.
-  - [x] Has a simple API usable via CLI.
-  - [x] Has support for CORS.
-  - [x] Limits paste upload sizes.
-  - [x] No database: uses the file system.
-  - [x] Automatically deletes stale pastes.
+- Web editor with syntax highlighting, language detection and live markdown preview
+- Markdown pastes rendered like GitHub, code pastes highlighted, everything available raw
+- Pastes expire, and can be deleted early with a token only their creator gets
+- [Hastebin](https://github.com/toptal/haste-server)-compatible `/documents` endpoints
+- No database: pastes are plain files in one directory
 
-This pastebin powers [`paste.rs`], a public instance. Further usage details can
-be found there.
+pasters is a modified fork of [rktpb](https://github.com/SergioBenitez/rktpb) by
+Sergio Benitez, the server behind [paste.rs](https://paste.rs), written in Rust
+with [Rocket](https://rocket.rs). The web interface, paste expiry, delete tokens,
+Hastebin endpoints and Docker setup were added in this fork.
 
-[`paste.rs`]: https://paste.rs
+## Quick start
 
-## Usage
-
-**R**ocket **P**owered Paste**b**in (`rktpb`) is written in
-[Rust](https://rust-lang.org) with [Rocket](https://rocket.rs). To start the
-server, use `cargo`:
+You need Docker with Compose.
 
 ```sh
-# clone the repository
-git clone https://github.com/SergioBenitez/rktpb
-
-# change into directory: the `static` folder needs to be in CWD before running
-cd rktpb
-
-# compile and start the server with the default config
-cargo run
+git clone https://github.com/ryan0n/pasters
+cd pasters
+cp .env.example .env
 ```
+
+Put a random secret in `.env` as `PASTE_DELETE_SECRET` (`openssl rand -hex 32`
+makes one), then:
+
+```sh
+docker compose up -d --build
+```
+
+Open <http://localhost:8000>. Pastes are kept in the `pastes` volume, so they
+survive rebuilds and restarts.
+
+## API
+
+| Request | What it does |
+|---|---|
+| `POST /` | Create a paste from the request body. Returns its URL. |
+| `GET /<id>` | The paste as it was uploaded. |
+| `GET /<id>.<ext>` | A web page: rendered if `ext` is `md`, highlighted code otherwise. |
+| `DELETE /d/<delete token>` | Delete a paste. |
+| `POST /documents` | Hastebin-style create. Returns JSON. |
+| `GET /documents/<id>` | Hastebin-style read. Returns JSON. |
+
+```sh
+# paste a file
+curl --data-binary @notes.txt http://localhost:8000/
+
+# paste a command's output and keep it for a week
+make 2>&1 | curl --data-binary @- "http://localhost:8000/?expires=1w"
+```
+
+`expires` is one of `1d`, `1w`, `1m`, `1y` or `never`. Anything else counts as `1m`.
+Every paste is served with an `X-Paste-Expires-In` header giving the days left.
+
+The response to `POST /` carries an `X-Delete-Token` header, and `X-Delete-Url`
+with a link that asks for confirmation before deleting. Save one of them if you
+want to delete the paste later; neither is shown again. Deleted and expired pastes
+stay recoverable on the server for `jail_grace_days`, in `.jail/` under the upload
+directory.
+
+There are no accounts: anyone who has a paste's ID can read it. Upload rate limits
+are left to the proxy in front.
 
 ## Configuration
 
-Configuration is provided via [environment variables](#environment-variables) or
-a [TOML file](#toml-file). A set of defaults is always provided.
+Set options as environment variables, in upper case with a `PASTE_` prefix
+(`id_length` becomes `PASTE_ID_LENGTH`). With Compose, put them in `.env`.
 
-The complete list of configurable parameters is below:
+| Option | Default | Description |
+|---|---|---|
+| `delete_secret` | *required* | Signs delete tokens, 16 characters or more. Changing it voids existing tokens. |
+| `server_url` | `http://{address}:{port}` | Public URL, used to build paste links. Compose uses `http://localhost:8000`. |
+| `id_length` | `3` | Length of paste IDs. Compose uses `5`. |
+| `paste_limit` | `8MiB` | Largest paste accepted. Larger ones get a 413. |
+| `default_expiry` | `1y` | Used when a paste doesn't ask for an expiry. |
+| `jail_grace_days` | `21` | Days an expired or deleted paste stays recoverable. |
+| `reap_interval` | `5 minutes` | How often expired pastes are swept up. |
+| `upload_dir` | `upload` | Where pastes are stored. The image uses `/data`. |
+| `upstream_paste_url` | *none* | Where to look for pastes not found here, requested as `<url>?p=<id>`. |
+| `cors` | *none* | Allowed methods per origin, such as `{"https://example.com"=["get", "post"]}`. |
+| `address`, `port` | `127.0.0.1`, `8000` | Listen address. The image uses `0.0.0.0`. |
+| `ip_header` | `X-Real-IP` | Header holding the client's IP, for logs. |
 
-| Name               | Default Value               | Description                               |
-|--------------------|-----------------------------|-------------------------------------------|
-| `id_length`        | `3`                         | paste ID length
-| `upload_dir`       | `"upload"`                  | directory to save uploads in              |
-| `paste_limit`      | `"8MiB"`                    | maximum paste size; larger is refused 413 |
-| `delete_secret`    | *(required)*                | key for delete tokens; >=16 chars         |
-| `default_expiry`   | `"1y"`                      | lifetime when the paste picks none        |
-| `jail_grace_days`  | `21`                        | days an expired paste stays recoverable   |
-| `reap_interval`    | `"5 minutes"`               | how often due expiry buckets are swept    |
-| `server_url`       | `"http://{address}:{port}"` | URL server is reachable at                |
-|                    |                             |                                           |
-| `cors.{host}`      | `["{HTTP method}"..]`       | allow CORS {HTTP methods} for {host}      |
-|                    |                             |                                           |
-| `address`          | `"127.0.0.1"`               | address to listen on                      |
-| `port`             | `8000`                      | port to listen on                         |
-| `keep_alive`       | `5`                         | HTTP keep-alive in seconds                |
-| `ident`            | `"Rocket"`                  | server `Ident` header                     |
-| `ip_header`        | `"X-Real-IP"`               | header to inspect for client IP           |
-| `log_level`        | `"normal"`                  | console log level                         |
-| `cli_colors`       | `true`                      | enable (detect TTY) or disable CLI colors |
-|                    |                             |                                           |
-| `shutdown.ctrlc`   | `true`                      | whether `<ctrl-c>` initiates a shutdown   |
-| `shutdown.signals` | `["term", "hup"]`           | signals that initiate a shutdown          |
-| `shutdown.grace`   | `5`                         | grace period length in seconds            |
-| `shutdown.mercy`   | `5`                         | mercy period length in seconds            |
+IDs are random and not checked against existing pastes, so use a longer `id_length`
+on a busy site: a collision overwrites the older paste.
 
-You'll definitely want to configure the values in the first two categories, from
-`id_length` to `cors`.
+Other [Rocket settings](https://rocket.rs/guide/v0.5/configuration/) work the same
+way. You can also use a TOML file: copy [`Paste.toml.template`](Paste.toml.template)
+to `Paste.toml` in the working directory, or point `PASTE_CONFIG` at one.
 
-You should likely use the defaults for the rest.
+## Running it for real
 
-### Environment Variables
+**Behind a reverse proxy.** Set `PASTE_SERVER_URL` to the public address, have the
+proxy handle HTTPS and send `X-Real-IP`, and allow request bodies larger than
+`paste_limit`. nginx, for example, stops at 1 MB unless you raise
+`client_max_body_size`.
 
-Use an environment variable name equivalent to the parameter name prefixed with
-`PASTE_`:
+**Storing pastes in a folder.** To use a bind mount instead of the volume, replace
+`pastes:/data` in `compose.yaml` with `./data:/data`, and give the folder to the
+container's user first:
 
 ```sh
-PASTE_ID_LENGTH=10 PASTE_DEFAULT_EXPIRY="1m" ./rktpb
+mkdir data && sudo chown 10001:10001 data
 ```
 
-To set structured data via environment variables, such as CORS, use [TOML-like
-syntax](https://docs.rs/figment/latest/figment/providers/struct.Env.html):
+**Backups.** Copy the whole directory, with hard links and extended attributes
+(`rsync -aHX`). Expiry dates are stored as hard links under `.expire/`.
+
+**Updating.** `git pull`, then `docker compose up -d --build`.
+
+## Development
+
+Running without Docker takes a recent stable Rust and a C compiler. Run it from the
+repository root, because the server reads `static/` and `templates/` from the
+working directory.
 
 ```sh
-PASTE_CORS='{"http://example.com"=["get", "post"]}' ./rktpb
+PASTE_DELETE_SECRET=only-for-development cargo run
 ```
 
-### TOML File
-
-See [`Paste.toml.template`](Paste.toml.template) for a template with all of the
-defaults set as well as a dummy `cors` configuration for `http://example.com`
-that allows the `options`, `get`, `post`, and `delete` HTTP methods.
+Tests:
 
 ```sh
-mv Paste.toml.template Paste.toml
+cargo test                  # server
+npm ci && npm test          # browser code, needs Node 22
+scripts/smoke-test.sh       # a running server, needs curl and jq
 ```
 
-By default, the application searches for a file called `Paste.toml` in the CWD.
-The path to the file can be overridden by setting `PASTE_CONFIG`. For example,
-to use a file named `rktpb.toml`, use `PASTE_CONFIG="rktpb.toml" ./rktpb`.
-
-## Deploying
-
-To deploy, build in release mode and ship/run the resulting binary along with
-`static/`, `templates/`, and any config:
-
-```sh
-# build in release mode for `${TARGET}`
-cargo build --release --target ${TARGET}
-
-# create a tarball of everything that's needed
-tar -cvzf "rktpb.tar.gz" \
-    Paste.toml static templates \
-    -C target/${TARGET}/release rktpb
-```
-
-However you choose to deploy, you'll need to ensure that the CWD at the time the
-server is started contains the `static` and `templates` directories as well as
-the config file, if one is used.
-
-Note that when the server is compiled in `release` mode, the `[release]` section
-of a TOML config file can be used to override config values; the same is true
-when compiled in `debug` mode with `[debug]`.
+The browser code has no build step. highlight.js and CodeJar load from public CDNs.
 
 ## License
 
-Rocket Powered Pastebin (`rktpb` | [`paste.rs`])  
-Copyright © 2020 Sergio Benitez
-
-This program is free software: you can redistribute it and/or modify it under
-the terms of the [GNU Affero General Public License version 3 (GNU AGPLv3) as
-published by the Free Software
-Foundation](https://www.gnu.org/licenses/agpl-3.0.en.html#license-text). This
-program is distributed in the hope that it will be useful, but **WITHOUT ANY
-WARRANTY**; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
-A PARTICULAR PURPOSE. See the GNU AGPLv3 [LICENSE](LICENSE) for more details.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted
-for inclusion in this project shall be licensed under the GNU AGPLv3 License,
-without any additional terms or conditions.
+[AGPL-3.0-only](LICENSE). Copyright © 2020 Sergio Benitez, with modifications
+© 2026 Ryan Wright. If you run a modified version as a public service, the license
+requires you to offer its users your source code; the "source" link in the page
+header (`templates/_site_header.html.tera`) is there for that.

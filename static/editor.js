@@ -57,7 +57,7 @@ if (textarea && window.hljs) {
     addClosing: false,   // auto-close brackets/quotes
     history: true,      // Ctrl+Z / Ctrl+Y
     spellcheck: false,
-    moveToNewLine: false,
+    moveToNewLine: /(?!)/, // a pattern that never matches: CodeJar calls .test() on it
   });
 
   // Live markdown preview, rendered server-side so it matches the paste page.

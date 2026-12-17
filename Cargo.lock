@@ -1363,6 +1363,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "pasters"
+version = "2.0.0"
+dependencies = [
+ "comrak",
+ "futures",
+ "humantime",
+ "humantime-serde",
+ "libc",
+ "rand",
+ "reqwest",
+ "ring",
+ "rocket",
+ "rocket_dyn_templates",
+ "syntect",
+ "time",
+ "yansi",
+]
+
+[[package]]
 name = "pear"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1711,25 +1730,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rktpb"
-version = "1.0.0"
-dependencies = [
- "comrak",
- "futures",
- "humantime",
- "humantime-serde",
- "libc",
- "rand",
- "reqwest",
- "ring",
- "rocket",
- "rocket_dyn_templates",
- "syntect",
- "time",
- "yansi",
-]
-
-[[package]]
 name = "rocket"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1755,6 +1755,7 @@ dependencies = [
  "rocket_codegen",
  "rocket_http",
  "serde",
+ "serde_json",
  "state",
  "tempfile",
  "time",
