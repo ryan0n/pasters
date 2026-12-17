@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, io};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -9,23 +9,43 @@ use rocket::http::{RawStr, ContentType, impl_from_uri_param_identity};
 use rocket::http::uri::{self, fmt::UriDisplay};
 use rocket::request::FromParam;
 use rocket::serde::{Serialize, Serializer};
+use rocket::tokio::fs;
 
 use crate::Config;
+
+/// How many taken IDs to draw before giving up.
+const MAX_ATTEMPTS: usize = 64;
 
 /// The (id, extension) of the requested paste.
 pub struct PasteId<'a>(Cow<'a, str>, Option<&'a str>);
 
 impl<'a> PasteId<'a> {
-    /// Generates a new, random paste ID.
-    pub fn new(config: &Config) -> PasteId<'static> {
-        PasteId::with_ext(config, None)
+    /// Picks a random ID that is not in use and creates its file, empty, so that
+    /// no other upload can be given the same one.
+    pub async fn reserve(config: &Config, ext: Option<&'a str>) -> io::Result<Self> {
+        for _ in 0..MAX_ATTEMPTS {
+            let id = PasteId::with_ext(config, ext);
+            let file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(id.file_path(config))
+                .await;
+
+            match file {
+                Ok(_) => return Ok(id),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+
+        Err(io::Error::new(io::ErrorKind::Other, "no free paste ID; raise `id_length`"))
     }
 
     /// Randomly generates an ID of the configured length. There are no
     /// requirements on `ext`; it used simply as a hint in the responder.
-    pub fn with_ext<E: Into<Option<&'a str>>>(config: &Config, ext: E) -> Self {
+    fn with_ext(config: &Config, ext: Option<&'a str>) -> Self {
         let id = Alphanumeric.sample_string(&mut thread_rng(), config.id_length);
-        PasteId(Cow::Owned(id), ext.into())
+        PasteId(Cow::Owned(id), ext)
     }
 
     /// The bare ID, without any extension.

@@ -46,6 +46,16 @@ impl Config {
         }
     }
 
+    /// Catches a typo at startup; it would otherwise keep every paste forever.
+    pub fn check_expiry(&self) -> Result<(), String> {
+        let known: Vec<_> = crate::expiry::OPTIONS.iter().map(|(token, _, _)| *token).collect();
+        match known.contains(&self.default_expiry.as_str()) {
+            true => Ok(()),
+            false => Err(format!("`default_expiry` is \"{}\" but must be one of: {}",
+                self.default_expiry, known.join(", "))),
+        }
+    }
+
     pub fn jail_grace(&self) -> i64 {
         self.jail_grace_days.unwrap_or(21).max(0)
     }
@@ -84,18 +94,24 @@ impl Config {
                 upstream_paste_url: None,
             }));
 
-        // Configure Rocket based on `Config` settings. If this fails now, it's
-        // fine - it'll fail when attached too, so we won't miss out.
+        Self::configure_rocket(figment)
+    }
+
+    /// Derives Rocket's own settings from ours. If this fails now, it's fine -
+    /// it'll fail when attached too, so we won't miss out.
+    pub fn configure_rocket(mut figment: Figment) -> Figment {
         if let Ok(config) = figment.extract::<Self>() {
             // Rocket reads past `paste_limit` so a slightly-oversized body is
             // consumed in full and can be refused with a clean 413. Stopping at
             // the limit instead leaves the client still sending, which a proxy
             // in front reports as a broken pipe (502) rather than our refusal.
             let read_limit = config.paste_limit * 2;
+            // URL encoding can triple the size of a form.
+            let form_limit = config.paste_limit * 3 + 64.kibibytes();
             figment = figment
                 .merge((rocket::Config::TEMP_DIR, config.upload_dir))
                 .merge((rocket::Config::LIMITS, Limits::default()
-                    .limit("form", read_limit)
+                    .limit("form", form_limit)
                     .limit("data-form", read_limit)
                     .limit("file", read_limit)
                     .limit("string", read_limit)

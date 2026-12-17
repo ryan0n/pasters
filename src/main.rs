@@ -14,7 +14,10 @@ use rocket::tokio::{fs, io};
 use rocket_dyn_templates::{Template, context};
 use reqwest::Client as HttpClient;
 
-use rocket::State;
+use std::time::Duration;
+
+use rocket::{Build, Rocket, State};
+use rocket::figment::Figment;
 use rocket::form::Form;
 use rocket::data::Capped;
 use rocket::fairing::AdHoc;
@@ -77,6 +80,7 @@ struct ExpiryOption {
 pub enum WebSubmit {
     Redirect(Redirect),
     Json(Value),
+    TooLarge((Status, String)),
 }
 
 #[derive(Responder)]
@@ -155,8 +159,7 @@ async fn upload(
         return Ok(Upload::TooLarge((Status::PayloadTooLarge, too_large(config))));
     }
 
-    let id = PasteId::new(config);
-    paste.persist_to(id.file_path(config)).await?;
+    let id = store_upload(&mut paste, config).await?;
     schedule_expiry(config, &id, expires).await;
 
     let token = config.delete_id(&id);
@@ -186,6 +189,21 @@ fn oversized(paste: &Capped<TempFile<'_>>, config: &Config) -> bool {
     !paste.is_complete() || paste.n.written > config.paste_limit.as_u64()
 }
 
+/// Saves an upload under a fresh ID.
+async fn store_upload(
+    paste: &mut Capped<TempFile<'_>>,
+    config: &Config,
+) -> io::Result<PasteId<'static>> {
+    let id = PasteId::reserve(config, None).await?;
+    let path = id.file_path(config);
+    if let Err(e) = paste.persist_to(&path).await {
+        let _ = fs::remove_file(&path).await;
+        return Err(e);
+    }
+
+    Ok(id)
+}
+
 /// The body returned when an upload is over `paste_limit`.
 fn too_large(config: &Config) -> String {
     format!("paste is larger than the {} limit\n", config.paste_limit)
@@ -204,8 +222,7 @@ async fn hastebin_upload(
         return Ok(HastebinUpload::TooLarge((Status::PayloadTooLarge, too_large(config))));
     }
 
-    let id = PasteId::new(config);
-    paste.persist_to(id.file_path(config)).await?;
+    let id = store_upload(&mut paste, config).await?;
     schedule_expiry(config, &id, expires).await;
 
     let token = config.delete_id(&id);
@@ -254,6 +271,10 @@ async fn web_form_submit(
     highlighter: &State<Highlighter>,
     config: &Config,
 ) -> io::Result<WebSubmit> {
+    if form.content.len() as u64 > config.paste_limit.as_u64() {
+        return Ok(WebSubmit::TooLarge((Status::PayloadTooLarge, too_large(config))));
+    }
+
     let content = form.content.trim_matches(|c| c == '\n' || c == '\r');
     let ext = match form.ext {
         "auto" => form.auto_resolved_ext
@@ -264,8 +285,13 @@ async fn web_form_submit(
         chosen => valid_ext(chosen),
     };
 
-    let id = PasteId::with_ext(config, ext);
-    fs::write(id.file_path(config), content).await?;
+    let id = PasteId::reserve(config, ext).await?;
+    let path = id.file_path(config);
+    if let Err(e) = fs::write(&path, content).await {
+        let _ = fs::remove_file(&path).await;
+        return Err(e);
+    }
+
     schedule_expiry(config, &id, form.expires).await;
 
     if json.is_none() {
@@ -282,6 +308,15 @@ async fn web_form_submit(
     })))
 }
 
+/// Rendered markdown is untrusted HTML, and any site can make a browser navigate
+/// to it with a form POST. The sandbox keeps scripts in it from ever running.
+#[derive(Responder)]
+#[response(content_type = "html")]
+struct Preview {
+    html: String,
+    csp: Header<'static>,
+}
+
 /// Renders markdown with the very same renderer the paste page uses, so the
 /// editor's live preview cannot drift from the finished article. Cheaper than
 /// shipping a second markdown implementation to the browser, and incapable of
@@ -290,9 +325,12 @@ async fn web_form_submit(
 fn preview(
     markdown: Capped<String>,
     highlighter: &State<Highlighter>,
-) -> io::Result<(ContentType, String)> {
+) -> io::Result<Preview> {
     let html = highlighter.render_markdown(markdown.value.as_str())?;
-    Ok((ContentType::HTML, html))
+    Ok(Preview {
+        html,
+        csp: Header::new("Content-Security-Policy", "sandbox; default-src 'none'"),
+    })
 }
 
 /// Deletes by delete ID, not paste ID: the tag is keyed, so only whoever
@@ -401,8 +439,7 @@ async fn fetch_upstream(
         None => return Ok(None),
     };
 
-    let url = format!("{}?p={}", base, id.to_path());
-    let resp = http.get(&url).send().await
+    let mut resp = http.get(base).query(&[("p", id.to_path())]).send().await
         .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
@@ -416,9 +453,17 @@ async fn fetch_upstream(
         ));
     }
 
-    let bytes = resp.bytes().await
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-    Ok(Some(bytes.to_vec()))
+    let mut data = Vec::new();
+    while let Some(chunk) = resp.chunk().await
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?
+    {
+        data.extend_from_slice(&chunk);
+        if data.len() as u64 > config.paste_limit.as_u64() {
+            return Err(io::Error::new(io::ErrorKind::Other, "upstream paste is over `paste_limit`"));
+        }
+    }
+
+    Ok(Some(data))
 }
 
 #[get("/")]
@@ -451,9 +496,137 @@ fn web_form() -> Redirect {
     Redirect::to(uri!(index))
 }
 
+#[rocket::launch]
+fn rocket() -> _ {
+    build(Config::figment())
+}
+
+fn build(figment: Figment) -> Rocket<Build> {
+    let http_client = HttpClient::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(15))
+        .build()
+        .expect("failed to build HTTP client");
+
+    rocket::custom(figment)
+        .mount("/", routes![index, upload, get, web_form, web_form_submit,
+                              hastebin_upload, hastebin_get,
+                              delete_api, delete_confirm, delete_confirmed, preview])
+        .mount("/", FileServer::from("static").rank(-20))
+        .manage(Highlighter::default().expect("failed to load syntax highlighter"))
+        .manage(http_client)
+        .attach(Template::fairing())
+        .attach(AdHoc::config::<Config>())
+        .attach(AdHoc::try_on_ignite("Default Expiry", |rocket| async {
+            match rocket.state::<Config>().map(Config::check_expiry) {
+                Some(Err(e)) => {
+                    error!("{e}");
+                    Err(rocket)
+                }
+                _ => Ok(rocket),
+            }
+        }))
+        .attach(AdHoc::try_on_ignite("Delete Secret", |rocket| async {
+            let secret = rocket.figment().extract_inner::<String>("delete_secret");
+            match secret {
+                Ok(s) if s.len() >= delete_token::MIN_SECRET_LEN => Ok(rocket),
+                _ => {
+                    error!("`delete_secret` must be set to at least {} characters.",
+                        delete_token::MIN_SECRET_LEN);
+                    error_!("set PASTE_DELETE_SECRET — without it, \
+                        anyone could forge a delete token for any paste");
+                    Err(rocket)
+                }
+            }
+        }))
+        .attach(Reaper::fairing())
+        .attach(Cors::fairing())
+        .attach(AdHoc::on_response("static asset caching", |req, res| Box::pin(async move {
+            // Served straight from disk with no validators, so browsers must
+            // revalidate or an edit never reaches them.
+            let path = req.uri().path();
+            if path.ends_with(".js") || path.ends_with(".css") {
+                res.set_header(Header::new("Cache-Control", "no-cache"));
+            }
+        })))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{hastebin_document, valid_ext};
+    use super::{build, hastebin_document, valid_ext, Config};
+
+    use rocket::http::{ContentType, Status};
+    use rocket::local::blocking::Client;
+
+    /// A server with its own upload directory and a 1 KiB paste limit.
+    fn client(test: &str, options: &[(&str, &str)]) -> (Client, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("server-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut figment = Config::figment()
+            .merge(("upload_dir", &dir))
+            .merge(("delete_secret", "a-test-secret-value"))
+            .merge(("paste_limit", "1KiB"))
+            .merge(("id_length", 2));
+        for option in options {
+            figment = figment.merge(*option);
+        }
+
+        (Client::untracked(build(Config::configure_rocket(figment))).unwrap(), dir)
+    }
+
+    #[test]
+    fn preview_cannot_run_scripts() {
+        let (client, _) = client("preview", &[]);
+        let res = client.post("/preview").body("<img src=x onerror=alert(1)>").dispatch();
+        assert_eq!(res.status(), Status::Ok);
+        assert_eq!(res.content_type(), Some(ContentType::HTML));
+        let csp = res.headers().get_one("Content-Security-Policy").unwrap();
+        assert!(csp.starts_with("sandbox;"), "{csp}");
+    }
+
+    #[test]
+    fn web_form_enforces_the_decoded_size() {
+        let (client, _) = client("limit", &[]);
+        let submit = |content: String| client.post("/web?json=1")
+            .header(ContentType::Form)
+            .body(format!("ext=txt&content={content}"))
+            .dispatch()
+            .status();
+
+        assert_eq!(submit("a".repeat(1024)), Status::Ok);
+        assert_eq!(submit("a".repeat(1025)), Status::PayloadTooLarge);
+        // Three bytes on the wire for each byte of content.
+        assert_eq!(submit("%C3%A9".repeat(512)), Status::Ok);
+    }
+
+    #[test]
+    fn uploads_never_reuse_a_taken_id() {
+        let (client, dir) = client("ids", &[]);
+        let mut urls = std::collections::HashSet::new();
+        for n in 0..500 {
+            let res = client.post("/").body(format!("paste {n}")).dispatch();
+            assert!(urls.insert(res.into_string().unwrap()));
+        }
+        let files = std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file());
+        assert_eq!(files.count(), 500);
+    }
+
+    #[test]
+    fn viewer_keeps_a_leading_newline() {
+        let (client, dir) = client("newline", &[]);
+        std::fs::write(dir.join("abc"), "\n\nfoo").unwrap();
+        let page = client.get("/abc.txt").dispatch().into_string().unwrap();
+        // HTML drops one newline right after the opening tag.
+        assert!(page.contains("readonly>\n\n\nfoo</textarea>"));
+    }
+
+    #[test]
+    #[should_panic]
+    fn refuses_to_start_with_an_unknown_default_expiry() {
+        client("expiry", &[("default_expiry", "30d")]);
+    }
 
     #[test]
     fn hastebin_json_survives_control_characters() {
@@ -483,44 +656,4 @@ mod tests {
         assert_eq!(valid_ext(&"a".repeat(17)), None);
         assert_eq!(valid_ext(&"a".repeat(16)), Some("a".repeat(16)).as_deref());
     }
-}
-
-#[rocket::launch]
-fn rocket() -> _ {
-    let http_client = HttpClient::builder()
-        .build()
-        .expect("failed to build HTTP client");
-
-    rocket::custom(Config::figment())
-        .mount("/", routes![index, upload, get, web_form, web_form_submit,
-                              hastebin_upload, hastebin_get,
-                              delete_api, delete_confirm, delete_confirmed, preview])
-        .mount("/", FileServer::from("static").rank(-20))
-        .manage(Highlighter::default().expect("failed to load syntax highlighter"))
-        .manage(http_client)
-        .attach(Template::fairing())
-        .attach(AdHoc::config::<Config>())
-        .attach(AdHoc::try_on_ignite("Delete Secret", |rocket| async {
-            let secret = rocket.figment().extract_inner::<String>("delete_secret");
-            match secret {
-                Ok(s) if s.len() >= delete_token::MIN_SECRET_LEN => Ok(rocket),
-                _ => {
-                    error!("`delete_secret` must be set to at least {} characters.",
-                        delete_token::MIN_SECRET_LEN);
-                    error_!("set PASTE_DELETE_SECRET — without it, \
-                        anyone could forge a delete token for any paste");
-                    Err(rocket)
-                }
-            }
-        }))
-        .attach(Reaper::fairing())
-        .attach(Cors::fairing())
-        .attach(AdHoc::on_response("static asset caching", |req, res| Box::pin(async move {
-            // Served straight from disk with no validators, so browsers must
-            // revalidate or an edit never reaches them.
-            let path = req.uri().path();
-            if path.ends_with(".js") || path.ends_with(".css") {
-                res.set_header(Header::new("Cache-Control", "no-cache"));
-            }
-        })))
 }

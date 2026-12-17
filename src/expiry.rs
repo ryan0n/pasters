@@ -1,6 +1,7 @@
 use std::ffi::CString;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use rocket::tokio::fs;
@@ -156,7 +157,36 @@ fn get_xattr(path: &Path) -> Option<String> {
 
 /// The date this paste falls due, if it has one.
 pub fn expires_on(path: &Path) -> Option<Date> {
-    parse_bucket(&get_xattr(path)?)
+    get_xattr(path)
+        .and_then(|value| parse_bucket(&value))
+        .or_else(|| find_bucket(path))
+}
+
+/// Looks the date up in the buckets, for filesystems without xattrs. Only pastes
+/// with a second link can be in one, so permanent pastes cost no directory scan.
+fn find_bucket(path: &Path) -> Option<Date> {
+    if std::fs::metadata(path).ok()?.nlink() < 2 {
+        return None;
+    }
+
+    let buckets = std::fs::read_dir(path.parent()?.join(EXPIRE_DIR)).ok()?;
+    buckets.flatten()
+        .filter(|bucket| same_file(&bucket.path().join(path.file_name().unwrap_or_default()), path))
+        .find_map(|bucket| parse_bucket(&bucket.file_name().to_string_lossy()))
+}
+
+/// True when both paths exist and are links to the same file.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    match (std::fs::symlink_metadata(a), std::fs::symlink_metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+        _ => false,
+    }
+}
+
+/// True once a paste due on `date` has had its full lifetime. Dates carry no
+/// time of day, so that is only certain when the day is over.
+pub fn is_over(date: Date) -> bool {
+    date < today()
 }
 
 // ── scheduling ───────────────────────────────────────────────────────────────
@@ -171,12 +201,16 @@ pub async fn schedule(upload: &Path, id: &str, days: i64) -> io::Result<Date> {
     let content = upload.join(id);
     match fs::hard_link(&content, bucket.join(id)).await {
         Ok(()) => {}
-        // Already scheduled: the paste keeps its existing date.
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        // Left behind by an earlier paste with this ID.
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            fs::remove_file(bucket.join(id)).await?;
+            fs::hard_link(&content, bucket.join(id)).await?;
+        }
         Err(e) => return Err(e),
     }
 
-    set_xattr(&content, &bucket_name(date))?;
+    // Only a shortcut for `expires_on`, so a filesystem without xattrs is fine.
+    let _ = set_xattr(&content, &bucket_name(date));
     Ok(date)
 }
 
@@ -283,6 +317,26 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         assert_eq!(age_days(&file), Some(0));
         assert_eq!(age_days(&dir.join("absent")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_paste_lives_through_its_due_day() {
+        assert!(!is_over(today() + Duration::days(1)));
+        assert!(!is_over(today()));
+        assert!(is_over(today() - Duration::days(1)));
+    }
+
+    #[test]
+    fn due_date_is_found_without_xattrs() {
+        let dir = std::env::temp_dir().join(format!("bucket-test-{}", std::process::id()));
+        let date = today() + Duration::days(7);
+        std::fs::create_dir_all(expire_bucket(&dir, date)).unwrap();
+        let file = dir.join("paste");
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(expires_on(&file), None);
+        std::fs::hard_link(&file, expire_bucket(&dir, date).join("paste")).unwrap();
+        assert_eq!(expires_on(&file), Some(date));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
